@@ -6,7 +6,7 @@ document.getElementById("destination-form").addEventListener("submit", event => 
   const value = input.value.trim();
   if (!value) { error.textContent = "Enter a website address to continue."; input.focus(); return; }
   try {
-    const local = /^(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(value);
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])(?=[:/?#]|$)/i.test(value);
     const url = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(value) ? value : `${local ? "http" : "https"}://${value}`);
     if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || /\s/.test(value)) throw new Error();
     window.location.assign(url.href);
