@@ -583,7 +583,10 @@ check("Control Center search") {
 }
 
 check("AI request inspector") {
-    try toolbox("inspect an ai request", "Inspect an AI request")
+    try toolbox(
+        "inspect an ai request", "Inspect an AI request", clickChoice: true,
+        accessibleChoice: "Inspect an AI request — Pasted request JSON"
+    )
     try clickControl("Request body (JSON)", visibleText: "Request body (JSON)", offsetY: 35)
     try replace(#"{"model":"smoke-model","prompt":"Local smoke fixture"}"#)
     try clickControl("Inspect request", visibleText: "Inspect request", role: "AXButton")
