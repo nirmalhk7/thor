@@ -5,14 +5,21 @@ pub(super) fn perform(action: &Action) {
         palette::close();
     }
     match action {
-        Action::Sites => palette::open(palette::Mode::Sites),
-        Action::Toolbox => palette::open(palette::Mode::Toolbox),
+        Action::Sites => {
+            find::close(false);
+            palette::open(palette::Mode::Sites);
+        }
+        Action::Toolbox => {
+            find::close(false);
+            palette::open(palette::Mode::Toolbox);
+        }
         Action::OpenTool(url) => open_tool(url),
         Action::New => new_active_tab(),
         Action::NextTab | Action::PreviousTab => switch_adjacent_tab(action),
         Action::FocusAddress => focus_address(),
         Action::Home => load_home(),
         Action::Inspect => inspect(),
+        Action::Find => find::open(),
 
         _ => perform_browser_action(action),
     }

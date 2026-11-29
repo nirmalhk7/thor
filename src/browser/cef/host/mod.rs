@@ -11,6 +11,7 @@ mod commands;
 mod devtools;
 mod downloads;
 mod expiry;
+mod find;
 mod page_activity;
 mod palette;
 mod theme;
@@ -156,6 +157,7 @@ fn activate(id: u64) {
     }) else {
         return;
     };
+    find::switching_to(id);
     for (key, view) in views {
         view.set_visible(i32::from(key == id));
         if key == id {
@@ -215,6 +217,7 @@ pub(super) enum Action {
     Close,
     Home,
     Inspect,
+    Find,
     FocusAddress,
     NextTab,
     PreviousTab,
@@ -327,6 +330,9 @@ fn shortcut_action(event: &KeyEvent) -> Option<Action> {
         73 if event.modifiers & sys::cef_event_flags_t::EVENTFLAG_ALT_DOWN.0 != 0 => {
             Some(Action::Inspect)
         }
+        70 if event.modifiers & (sys::cef_event_flags_t::EVENTFLAG_ALT_DOWN.0 | shift) == 0 => {
+            Some(Action::Find)
+        }
         84 => Some(Action::New),
         87 => Some(Action::Close),
         82 => Some(Action::Reload),
@@ -335,7 +341,7 @@ fn shortcut_action(event: &KeyEvent) -> Option<Action> {
 }
 
 fn shortcut(event: &KeyEvent) -> i32 {
-    if palette::key(event) == 1 {
+    if palette::key(event) == 1 || find::key(event) == 1 {
         return 1;
     }
     let Some(action) = shortcut_action(event) else {
@@ -476,6 +482,7 @@ fn create_window(window: &Window) -> anyhow::Result<()> {
 }
 
 pub(super) fn close_window() {
+    find::close(false);
     palette::close();
     let browsers = with_host(|host| {
         host.closing = true;
@@ -594,6 +601,7 @@ wrap_client! {
         fn load_handler(&self) -> Option<LoadHandler> { Some(NavigationState::new()) }
         fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(BrowserKeys::new()) }
         fn download_handler(&self) -> Option<DownloadHandler> { Some(downloads::SiteDownloads::new()) }
+        fn find_handler(&self) -> Option<FindHandler> { Some(find::Results::new()) }
         fn on_process_message_received(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, source_process: ProcessId, message: Option<&mut ProcessMessage>) -> i32 {
             if page_activity::receive(self.id, frame.as_deref(), source_process, message.as_deref()) {
                 return 1;
@@ -617,6 +625,7 @@ wrap_life_span_handler! {
             1
         }
         fn on_before_close(&self, browser: Option<&mut Browser>) {
+            find::page_changed(self.id, browser.as_deref());
             if let Some(router) = with_host(|host| host.tools.clone()).flatten() { router.on_before_close(browser.cloned()); }
             devtools::close(self.id);
             let removed = with_host(|host| {
@@ -686,7 +695,7 @@ wrap_textfield_delegate! {
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 400, height: theme::FIELD_HEIGHT } }
         fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 150, height: theme::FIELD_HEIGHT } }
-        fn on_focus(&self, _view: Option<&mut View>) { palette::dismiss(); }
+        fn on_focus(&self, _view: Option<&mut View>) { palette::dismiss(); find::close(false); }
     }
     impl TextfieldDelegate {
         fn on_key_event(&self, textfield: Option<&mut Textfield>, event: Option<&KeyEvent>) -> i32 {
@@ -705,6 +714,9 @@ wrap_request_handler! {
     struct WorkspaceRequest { id: u64 }
     impl RequestHandler {
         fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _request: Option<&mut Request>, _user_gesture: i32, _is_redirect: i32) -> i32 {
+            if frame.as_ref().is_some_and(|frame| frame.is_main() == 1) {
+                find::page_changed(self.id, browser.as_deref());
+            }
             if let Some(router) = with_host(|host| host.tools.clone()).flatten() { router.on_before_browse(browser.cloned(), frame.cloned()); }
             0
         }
