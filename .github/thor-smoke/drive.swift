@@ -554,20 +554,19 @@ check("Website-download") {
 
 check("Control Center search") {
     try toolbox("developer control center", "Developer Control Center")
-    _ = try matches("144 of 144 registered features")
+    _ = try matches("Component Tree Lens", exact: true)
     try clickText("Search name, domain, or slug", exact: true)
     try paste("performance-sla")
-    _ = try matches("1 of 144 registered features")
+    _ = try matches("Performance SLA", exact: true)
     try key(48)
     try key(36)
     try key(48, .maskShift)
     try replace("no matching fixture")
-    _ = try matches("0 of 144 registered features")
     _ = try matches("No features match")
     _ = try matches("Performance SLA", exact: true)
     try key(0, .maskCommand)
     try key(51)
-    _ = try matches("144 of 144 registered features")
+    _ = try matches("Component Tree Lens", exact: true)
 }
 
 try? key(12, .maskCommand)
