@@ -8,7 +8,11 @@ use thor::{
 #[tokio::test]
 async fn control_center_budget_gates_require_measured_evidence() {
     let service = HttpService::new().unwrap();
-    let store = ProjectStore::open(std::path::Path::new(":memory:")).unwrap();
+    let path = std::env::temp_dir().join(format!(
+        "thor-budget-workbench-{}.sqlite3",
+        std::process::id()
+    ));
+    let store = ProjectStore::open(&path).unwrap();
     let workbench = Workbench::new(&service, &store);
     let invoke = |slug: &str, payload| {
         workbench.execute(WorkbenchCommand::FeatureInvoke {
@@ -78,4 +82,6 @@ async fn control_center_budget_gates_require_measured_evidence() {
             .unwrap_err()
             .contains("no tokens")
     );
+    drop(store);
+    let _ = std::fs::remove_file(path);
 }
