@@ -12,7 +12,7 @@ use crate::engine::tab_session::TabId;
 
 use super::{activate, browser, close_window, devtools, new_tab, with_host};
 
-pub(super) fn start() {
+pub(super) fn start() -> EngineHandle {
     let (sender, mut receiver) = mpsc::channel(256);
     let (snapshots, snapshot_rx) = watch::channel(BrowserSnapshot::default());
     with_host(|host| host.snapshots = Some(snapshots));
@@ -20,7 +20,7 @@ pub(super) fn start() {
         cmd_tx: sender,
         snapshot_rx,
     };
-    crate::AppState::global().set_engine_handle(handle);
+    crate::AppState::global().set_engine_handle(handle.clone());
     tokio::spawn(async move {
         while let Some(command) = receiver.recv().await {
             let mut task = CommandTask::new(Arc::new(Mutex::new(Some(command))));
@@ -29,6 +29,7 @@ pub(super) fn start() {
             }
         }
     });
+    handle
 }
 
 pub(super) fn publish() {

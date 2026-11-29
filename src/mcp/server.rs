@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 
 use axum::{
@@ -32,6 +33,7 @@ struct McpState {
     sessions: Sessions,
     bearer_token: String,
     work: Arc<Semaphore>,
+    read_only: bool,
 }
 
 struct SessionLease {
@@ -71,11 +73,16 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 pub fn build_mcp_router(engine: Option<EngineHandle>, token: [u8; 32]) -> Router {
+    router(engine, token, false)
+}
+
+fn router(engine: Option<EngineHandle>, token: [u8; 32], read_only: bool) -> Router {
     let state = McpState {
         engine,
         bearer_token: hex(&token),
         sessions: Arc::new(Mutex::new(HashMap::new())),
         work: Arc::new(Semaphore::new(32)),
+        read_only,
     };
     Router::new()
         .route("/mcp", post(streamable_handler))
@@ -87,6 +94,40 @@ pub fn build_mcp_router(engine: Option<EngineHandle>, token: [u8; 32]) -> Router
             auth_middleware,
         ))
         .with_state(state)
+}
+
+pub struct BrowserStateBridge {
+    task: tokio::task::JoinHandle<()>,
+    _connection: super::connection::PublishedConnection,
+}
+
+impl BrowserStateBridge {
+    /// Start an authenticated, per-profile bridge for native browser state.
+    /// Call from the browser's Tokio runtime and keep the guard for its lifetime.
+    pub fn start(engine: EngineHandle, directory: &Path) -> anyhow::Result<Self> {
+        let mut token = [0u8; 32];
+        getrandom::fill(&mut token)
+            .map_err(|error| anyhow::anyhow!("MCP credential generation: {error}"))?;
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        listener.set_nonblocking(true)?;
+        let listener = tokio::net::TcpListener::from_std(listener)?;
+        let connection = super::connection::publish(directory, listener.local_addr()?, token)?;
+        let task = tokio::spawn(async move {
+            if let Err(error) = axum::serve(listener, router(Some(engine), token, true)).await {
+                crate::thor_warn!("thor::mcp", "Browser state bridge stopped: {error}");
+            }
+        });
+        Ok(Self {
+            task,
+            _connection: connection,
+        })
+    }
+}
+
+impl Drop for BrowserStateBridge {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 pub async fn start_mcp_server(engine: EngineHandle) -> anyhow::Result<()> {
@@ -112,7 +153,9 @@ async fn streamable_handler(
         .try_acquire()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
     Ok(
-        match tools::handle_message(state.engine.as_ref(), payload).await {
+        match tools::handle_message_with_access(state.engine.as_ref(), payload, state.read_only)
+            .await
+        {
             Some(response) => Json(response).into_response(),
             None => StatusCode::ACCEPTED.into_response(),
         },
@@ -172,7 +215,9 @@ async fn message_handler(
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
     tokio::spawn(async move {
         let _permit = permit;
-        if let Some(response) = tools::handle_message(state.engine.as_ref(), payload).await {
+        if let Some(response) =
+            tools::handle_message_with_access(state.engine.as_ref(), payload, state.read_only).await
+        {
             let event = Event::default().event("message").data(response.to_string());
             let _ = sender.send(event);
         }

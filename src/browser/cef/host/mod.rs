@@ -29,6 +29,7 @@ struct Host {
     back: Option<LabelButton>,
     forward: Option<LabelButton>,
     tools: Option<Arc<BrowserSideRouter>>,
+    browser_state_bridge: Option<crate::mcp::server::BrowserStateBridge>,
     contexts: HashMap<u64, RequestContext>,
     views: HashMap<u64, BrowserView>,
     closing: bool,
@@ -53,6 +54,7 @@ pub(super) fn prepare(cache_root: PathBuf) {
             back: None,
             forward: None,
             tools: None,
+            browser_state_bridge: None,
             contexts: HashMap::new(),
             views: HashMap::new(),
             closing: false,
@@ -513,11 +515,17 @@ wrap_browser_process_handler! {
                 Ok(tools) => { with_host(|host| host.tools = Some(tools)); }
                 Err(error) => { crate::thor_warn!("thor::cef", "Workspace unavailable: {error}"); }
             }
-            commands::start();
+            let engine = commands::start();
             let mut delegate = ThorWindowDelegate::new();
             if window_create_top_level(Some(&mut delegate)).is_none() {
                 crate::thor_warn!("thor::cef", "CEF window creation failed");
                 quit_message_loop();
+                return;
+            }
+            let directory = crate::paths::thor_data_dir().join("Mcp");
+            match crate::mcp::server::BrowserStateBridge::start(engine, &directory) {
+                Ok(bridge) => { with_host(|host| host.browser_state_bridge = Some(bridge)); }
+                Err(error) => { crate::thor_warn!("thor::mcp", "Browser state bridge unavailable: {error}"); }
             }
         }
     }

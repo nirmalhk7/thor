@@ -12,6 +12,14 @@ pub(super) fn rpc_error(id: Value, code: i32, message: &str) -> Value {
 }
 
 pub async fn handle_message(engine: Option<&EngineHandle>, payload: Value) -> Option<Value> {
+    handle_message_with_access(engine, payload, false).await
+}
+
+pub(super) async fn handle_message_with_access(
+    engine: Option<&EngineHandle>,
+    payload: Value,
+    read_only: bool,
+) -> Option<Value> {
     let id = payload.get("id").cloned().unwrap_or(Value::Null);
     if !valid_request(&payload) {
         return Some(rpc_error(id, -32600, "Invalid Request"));
@@ -22,8 +30,23 @@ pub async fn handle_message(engine: Option<&EngineHandle>, payload: Value) -> Op
     let result = match method {
         "initialize" => initialize(&params),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": catalog::definitions() })),
-        "tools/call" => return Some(call_tool(engine, id, &params).await),
+        "tools/list" => {
+            let tools: Vec<_> = catalog::definitions()
+                .into_iter()
+                .filter(|tool| !read_only || tool["name"] == "thor_tabs_list")
+                .collect();
+            Ok(json!({ "tools": tools }))
+        }
+        "tools/call" => {
+            if read_only && params["name"] != "thor_tabs_list" {
+                return Some(rpc_error(
+                    id,
+                    -32602,
+                    "Tool unavailable on the native browser state bridge",
+                ));
+            }
+            return Some(call_tool(engine, id, &params).await);
+        }
         _ => return Some(rpc_error(id, -32601, "Method not found")),
     };
     Some(match result {

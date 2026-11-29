@@ -54,3 +54,104 @@ async fn stdio_bridge_rejects_oversized_input_before_sending_it() {
     drop(credentials);
     std::fs::remove_dir(directory).unwrap();
 }
+
+#[tokio::test]
+async fn stdio_binary_reads_native_bridge_state_and_leaves_the_listener_running() {
+    use serde_json::{json, Value};
+    use std::process::Stdio;
+    use std::time::Duration;
+    use thor::browser::session::BrowserSession;
+    use thor::engine::engine_coordinator::{BrowserSnapshot, EngineHandle};
+    use thor::mcp::{connection, server::BrowserStateBridge};
+    use tokio::{
+        process::Command,
+        sync::{mpsc, watch},
+    };
+
+    let profile =
+        std::env::temp_dir().join(format!("thor-native-bridge-test-{}", std::process::id()));
+    let directory = profile.join("Mcp");
+    let mut session = BrowserSession::default();
+    let page = session.open_tab(0).unwrap();
+    session
+        .record_navigation(page, "http://localhost/fixture", "Fixture")
+        .unwrap();
+    let (cmd_tx, mut commands) = mpsc::channel(2);
+    let (snapshots, snapshot_rx) = watch::channel(BrowserSnapshot {
+        active_target: Some(session.target(page).unwrap()),
+        tab_details: session.summaries(),
+        runtime_status: "CEF running".into(),
+        ..Default::default()
+    });
+    let bridge = BrowserStateBridge::start(
+        EngineHandle {
+            cmd_tx,
+            snapshot_rx,
+        },
+        &directory,
+    )
+    .unwrap();
+    let connection_path = directory.join("connection.json");
+    let endpoint = connection::load(&connection_path).unwrap().url();
+
+    let initialize = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}});
+    let tools = json!({"jsonrpc":"2.0","id":2,"method":"tools/list"});
+    let state =
+        json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"thor_tabs_list"}});
+    let rename =
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"thor_tabs_close"}});
+    let input = format!("{initialize}\n{tools}\n{state}\n{mutation}\n");
+    for _ in 0..2 {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_thor-labs"))
+            .arg("--stdio")
+            .env("THOR_DATA_DIR", &profile)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let mut writer = child.stdin.take().unwrap();
+        writer.write_all(input.as_bytes()).await.unwrap();
+        writer.shutdown().await.unwrap();
+        drop(writer);
+        let result = tokio::time::timeout(Duration::from_secs(10), child.wait_with_output())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let outputs: Vec<Value> = String::from_utf8(result.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(outputs[0]["result"]["serverInfo"]["name"], "Thor");
+        assert_eq!(outputs[1]["result"]["tools"].as_array().unwrap().len(), 1);
+        let state: Value =
+            serde_json::from_str(outputs[2]["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(state["tabs"][0]["url"], "http://localhost/fixture");
+        assert_eq!(outputs[3]["error"]["code"], -32602);
+        assert!(matches!(
+            commands.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
+        ));
+        assert!(connection_path.exists());
+    }
+    drop(bridge);
+    assert!(!connection_path.exists());
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while client.post(&endpoint).send().await.is_ok() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(snapshots);
+    std::fs::remove_dir_all(profile).unwrap();
+}
