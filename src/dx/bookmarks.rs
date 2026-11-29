@@ -10,7 +10,7 @@
 
 use crate::dx::cmd_palette::{parse_chrome_bookmarks, PaletteItem, PaletteItemType};
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -66,7 +66,7 @@ impl Bookmark {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Deserialize)]
 struct BookmarkFile {
     bookmarks: Vec<Bookmark>,
 }
@@ -131,46 +131,63 @@ impl BookmarkStore {
         &mut self,
         bookmarks: impl IntoIterator<Item = Bookmark>,
     ) -> io::Result<usize> {
-        let mut added = 0;
-        for bookmark in bookmarks {
-            if !self.bookmarks.iter().any(|b| b.url == bookmark.url) {
-                self.bookmarks.push(bookmark);
-                added += 1;
+        self.update(|entries| {
+            let mut added = 0;
+            for bookmark in bookmarks {
+                if !entries.iter().any(|b| b.url == bookmark.url) {
+                    entries.push(bookmark);
+                    added += 1;
+                }
             }
-        }
-        if added > 0 {
-            self.persist()?;
-        }
-        Ok(added)
+            (added, added > 0)
+        })
     }
 
     pub fn add_bookmark(&mut self, bookmark: Bookmark) -> io::Result<Bookmark> {
-        if let Some(existing) = self.bookmarks.iter().find(|b| b.url == bookmark.url) {
-            return Ok(existing.clone());
+        self.update(|entries| {
+            if let Some(existing) = entries.iter().find(|b| b.url == bookmark.url) {
+                return (existing.clone(), false);
+            }
+            entries.push(bookmark.clone());
+            (bookmark, true)
+        })
+    }
+
+    pub fn rename(&mut self, id: &str, title: &str) -> io::Result<bool> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Enter a bookmark title",
+            ));
         }
-        self.bookmarks.push(bookmark.clone());
-        self.persist()?;
-        Ok(bookmark)
+        self.update(|entries| {
+            let Some(bookmark) = entries.iter_mut().find(|bookmark| bookmark.id == id) else {
+                return (false, false);
+            };
+            let changed = bookmark.title != title;
+            if changed {
+                bookmark.title = title.to_owned();
+            }
+            (true, changed)
+        })
     }
 
     pub fn remove(&mut self, id: &str) -> io::Result<bool> {
-        let before = self.bookmarks.len();
-        self.bookmarks.retain(|b| b.id != id);
-        let removed = self.bookmarks.len() != before;
-        if removed {
-            self.persist()?;
-        }
-        Ok(removed)
+        self.remove_matching(|bookmark| bookmark.id == id)
     }
 
     pub fn remove_by_url(&mut self, url: &str) -> io::Result<bool> {
-        let before = self.bookmarks.len();
-        self.bookmarks.retain(|b| b.url != url);
-        let removed = self.bookmarks.len() != before;
-        if removed {
-            self.persist()?;
-        }
-        Ok(removed)
+        self.remove_matching(|bookmark| bookmark.url == url)
+    }
+
+    fn remove_matching(&mut self, matches: impl Fn(&Bookmark) -> bool) -> io::Result<bool> {
+        self.update(|entries| {
+            let before = entries.len();
+            entries.retain(|bookmark| !matches(bookmark));
+            let removed = entries.len() != before;
+            (removed, removed)
+        })
     }
 
     /// Import from Chrome Bookmarks JSON (roots/bookmark_bar/…).
@@ -178,27 +195,17 @@ impl BookmarkStore {
     pub fn import_chrome_json(&mut self, chrome_json: &str) -> io::Result<usize> {
         let parsed = parse_chrome_bookmarks(chrome_json)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        let mut added = 0;
-        for item in parsed {
+        self.add_batch(parsed.into_iter().filter_map(|item| {
             if item.item_type != PaletteItemType::Bookmark {
-                continue;
+                return None;
             }
-            if self.bookmarks.iter().any(|b| b.url == item.path_or_url) {
-                continue;
-            }
-            let mut bm = Bookmark::new(item.title, item.path_or_url);
-            bm.folder = item.badge;
-            // Prefer stable id from palette when present.
+            let mut bookmark = Bookmark::new(item.title, item.path_or_url);
+            bookmark.folder = item.badge;
             if item.id.starts_with("bm_") {
-                bm.id = item.id;
+                bookmark.id = item.id;
             }
-            self.bookmarks.push(bm);
-            added += 1;
-        }
-        if added > 0 {
-            self.persist()?;
-        }
-        Ok(added)
+            Some(bookmark)
+        }))
     }
 
     /// Import from the user's Chrome profile Bookmarks file when present.
@@ -218,78 +225,96 @@ impl BookmarkStore {
 
     /// Seed with Thor default bookmarks when the store is empty.
     pub fn seed_defaults_if_empty(&mut self) -> io::Result<bool> {
-        if !self.bookmarks.is_empty() {
-            return Ok(false);
-        }
-        for item in crate::dx::cmd_palette::get_default_bookmarks() {
-            let mut bm = Bookmark::new(item.title, item.path_or_url);
-            bm.id = item.id;
-            bm.folder = item.badge;
-            self.bookmarks.push(bm);
-        }
-        self.persist()?;
-        Ok(true)
+        self.update(|entries| {
+            if !entries.is_empty() {
+                return (false, false);
+            }
+            for item in crate::dx::cmd_palette::get_default_bookmarks() {
+                let mut bookmark = Bookmark::new(item.title, item.path_or_url);
+                bookmark.id = item.id;
+                bookmark.folder = item.badge;
+                entries.push(bookmark);
+            }
+            (true, true)
+        })
     }
 
-    fn persist(&self) -> io::Result<()> {
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent)?;
+    fn update<T>(&mut self, edit: impl FnOnce(&mut Vec<Bookmark>) -> (T, bool)) -> io::Result<T> {
+        let _lock = lock_store(&self.path)?;
+        let mut entries = read_bookmarks(&self.path)?;
+        let (result, changed) = edit(&mut entries);
+        if changed {
+            persist(&self.path, &entries)?;
         }
-
-        let lock_path = self.path.with_extension("lock");
-        let mut retries = 0;
-
-        loop {
-            match fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&lock_path)
-            {
-                Ok(_) => break,
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                    if retries > 50 {
-                        // Stale lock, break it
-                        let _ = fs::remove_file(&lock_path);
-                    } else {
-                        std::thread::sleep(std::time::Duration::from_millis(10));
-                        retries += 1;
-                    }
-                }
-                Err(e) => return Err(e),
-            }
-        }
-
-        let file = BookmarkFile {
-            bookmarks: self.bookmarks.clone(),
-        };
-
-        let write_result = (|| -> io::Result<()> {
-            let json = serde_json::to_string_pretty(&file)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-
-            let mut random = [0; 16];
-            getrandom::fill(&mut random)
-                .map_err(|_| io::Error::other("Bookmark temporary filename unavailable"))?;
-            let temp_path = self
-                .path
-                .with_extension(format!("{:032x}.tmp", u128::from_ne_bytes(random)));
-            let mut options = fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            options.mode(0o600);
-            let mut temp_file = options.open(&temp_path)?;
-            let written = temp_file.write_all(json.as_bytes());
-            drop(temp_file);
-            let result = written.and_then(|()| fs::rename(&temp_path, &self.path));
-            if result.is_err() {
-                let _ = fs::remove_file(&temp_path);
-            }
-            result
-        })();
-
-        let _ = fs::remove_file(&lock_path);
-        write_result
+        self.bookmarks = entries;
+        Ok(result)
     }
+}
+
+fn lock_store(path: &Path) -> io::Result<File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(true).create(true);
+    #[cfg(unix)]
+    options
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let lock = options.open(path.with_extension("lock"))?;
+    let metadata = lock.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid bookmark lock",
+        ));
+    }
+    #[cfg(unix)]
+    if metadata.uid() != unsafe { libc::geteuid() } {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Invalid bookmark lock owner",
+        ));
+    }
+
+    // The OS releases this lock on close or exit. Keep its inode stable across writers.
+    for _ in 0..50 {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::WouldBlock,
+        "Bookmark store is busy",
+    ))
+}
+
+fn persist(path: &Path, entries: &[Bookmark]) -> io::Result<()> {
+    #[derive(Serialize)]
+    struct Snapshot<'a> {
+        bookmarks: &'a [Bookmark],
+    }
+    let json = serde_json::to_string_pretty(&Snapshot { bookmarks: entries })
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let mut random = [0; 16];
+    getrandom::fill(&mut random)
+        .map_err(|_| io::Error::other("Bookmark temporary filename unavailable"))?;
+    let temp_path = path.with_extension(format!("{:032x}.tmp", u128::from_ne_bytes(random)));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut temp_file = options.open(&temp_path)?;
+    let written = temp_file
+        .write_all(json.as_bytes())
+        .and_then(|()| temp_file.sync_all());
+    drop(temp_file);
+    let result = written.and_then(|()| fs::rename(&temp_path, path));
+    if result.is_err() {
+        let _ = fs::remove_file(temp_path);
+    }
+    result
 }
 
 fn read_bookmarks(path: &Path) -> io::Result<Vec<Bookmark>> {
@@ -432,6 +457,37 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn edits_persist_across_reopen_and_preserve_other_writers() {
+        let dir = temp_store_dir();
+        let mut first = BookmarkStore::open_in(&dir).unwrap();
+        let mut second = BookmarkStore::open_in(&dir).unwrap();
+        let saved = first.add("Saved page", "http://localhost/fixture").unwrap();
+        let other = second
+            .add("Another page", "http://localhost/another")
+            .unwrap();
+
+        assert!(first.rename(&saved.id, "  Renamed fixture  ").unwrap());
+        let reopened = BookmarkStore::open_in(&dir).unwrap();
+        assert_eq!(
+            reopened.list(),
+            &[
+                Bookmark {
+                    title: "Renamed fixture".into(),
+                    ..saved.clone()
+                },
+                other.clone(),
+            ]
+        );
+        assert!(second.rename(&saved.id, " ").is_err());
+        assert!(second.remove(&saved.id).unwrap());
+        assert!(!first.rename(&saved.id, "Do not recreate").unwrap());
+        let reopened = BookmarkStore::open_in(&dir).unwrap();
+        assert_eq!(reopened.list(), &[other]);
+
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

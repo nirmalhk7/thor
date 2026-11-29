@@ -8,6 +8,9 @@ pub(super) fn key(event: &KeyEvent) -> i32 {
     if !is_key_down(event) || MENU.with(|cell| cell.borrow().is_none()) {
         return 0;
     }
+    if super::bookmark_editor::key(event) {
+        return 1;
+    }
     match event.windows_key_code {
         27 => defer(None),
         13 if search_has_focus() => {
@@ -19,7 +22,9 @@ pub(super) fn key(event: &KeyEvent) -> i32 {
                 })
             {
                 // Holding Option+Return should not toggle the page repeatedly.
-                if event.modifiers & sys::cef_event_flags_t::EVENTFLAG_IS_REPEAT.0 == 0 {
+                if event.modifiers & sys::cef_event_flags_t::EVENTFLAG_IS_REPEAT.0 == 0
+                    && !super::bookmark_editor::rename_selected()
+                {
                     pin_selected();
                 }
             } else {
@@ -211,18 +216,13 @@ fn bookmark_current_page() {
     };
     let result = BookmarkStore::open().and_then(|mut store| store.add(&tab.title, &tab.url));
     open(Mode::Sites);
-    MENU.with(|cell| {
-        if let Some(menu) = cell.borrow().as_ref() {
-            let message = match result {
-                Ok(_) => "Bookmark saved to Thor".to_string(),
-                Err(error) => format!("Bookmark not saved: {error}"),
-            };
-            menu.footer
-                .selection
-                .set_text(Some(&CefString::from(message.as_str())));
-            menu.footer.selection.set_visible(1);
+    match result {
+        Ok(bookmark) => {
+            refresh_sites_selecting(Some(&bookmark.id));
+            super::footer_message("Bookmark saved to Thor");
         }
-    });
+        Err(error) => super::footer_message(&format!("Bookmark not saved: {error}")),
+    }
 }
 
 pub(super) fn defer(index: Option<usize>) {

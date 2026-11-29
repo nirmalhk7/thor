@@ -2,6 +2,7 @@
 use std::cell::RefCell;
 
 mod actions;
+mod bookmark_editor;
 mod catalog;
 mod pin;
 
@@ -45,6 +46,7 @@ struct Menu {
     scrim: OverlayController,
     search: Textfield,
     results: Panel,
+    bookmark_editor: Option<bookmark_editor::BookmarkEditor>,
     footer: Footer,
     model: CmdPalette,
     matches: Vec<PaletteItem>,
@@ -111,6 +113,9 @@ fn build(mode: Mode) -> anyhow::Result<()> {
     let panel = menu_panel()?;
     let search = add_search(&panel, mode)?;
     let results = add_results(&panel, mode)?;
+    let bookmark_editor = (mode == Mode::Sites)
+        .then(|| bookmark_editor::BookmarkEditor::build(&panel))
+        .transpose()?;
     let footer = add_footer(&panel)?;
     let scrim = create_scrim(&window)?;
     let Some(controller) =
@@ -126,6 +131,7 @@ fn build(mode: Mode) -> anyhow::Result<()> {
             scrim,
             search: search.clone(),
             results,
+            bookmark_editor,
             footer,
             model,
             matches: vec![],
@@ -333,7 +339,7 @@ fn row_metrics(mode: Mode) -> (i32, i32) {
 fn render_results(menu: &mut Menu, height: i32) {
     menu.results.remove_all_child_views();
     let (row_height, row_gap) = row_metrics(menu.mode);
-    let reserved = if menu.bookmarks_unavailable { 110 } else { 93 };
+    let reserved = if menu.mode == Mode::Sites { 125 } else { 93 };
     let visible = ((height - reserved) / (row_height + row_gap)).max(1) as usize;
     let start = (menu.selected / visible) * visible;
     for (index, item) in menu.matches.iter().enumerate().skip(start).take(visible) {
@@ -469,19 +475,40 @@ fn update_footer(menu: &Menu) {
         .shortcuts
         .set_text(Some(&CefString::from(shortcuts)));
     if count > 0 {
-        let selection = format!(
-            "{} of {count}{}",
-            menu.selected + 1,
+        let hint = if menu.mode == Mode::Sites
+            && menu
+                .matches
+                .get(menu.selected)
+                .is_some_and(|item| item.item_type == PaletteItemType::Bookmark)
+        {
+            "     ⌥↵ Rename".to_owned()
+        } else {
             pin::shortcut_hint(menu)
-        );
+        };
+        let selection = format!("{} of {count}{}", menu.selected + 1, hint);
         menu.footer
             .selection
             .set_text(Some(&CefString::from(selection.as_str())));
     }
     menu.footer.selection.set_visible(i32::from(count > 0));
+    menu.footer.selection.set_tooltip_text(None);
     menu.footer
         .warning
         .set_visible(i32::from(menu.bookmarks_unavailable));
+    if let Some(editor) = &menu.bookmark_editor {
+        editor.sync(menu.matches.get(menu.selected));
+    }
+}
+
+fn footer_message(message: &str) {
+    MENU.with(|cell| {
+        if let Some(menu) = cell.borrow().as_ref() {
+            let message = CefString::from(message);
+            menu.footer.selection.set_text(Some(&message));
+            menu.footer.selection.set_tooltip_text(Some(&message));
+            menu.footer.selection.set_visible(1);
+        }
+    });
 }
 
 fn update_bounds(menu: &Menu) -> Option<i32> {
