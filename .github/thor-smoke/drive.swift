@@ -183,22 +183,6 @@ func replace(_ text: String) throws {
     try paste(text)
 }
 
-func typeText(_ text: String) throws {
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-        throw SmokeError("Thor lost focus before typing in the native dialog")
-    }
-    for down in [true, false] {
-        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down) else {
-            throw SmokeError("Unable to create a native text event")
-        }
-        Array(text.utf16).withUnsafeBufferPointer {
-            event.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress)
-        }
-        event.post(tap: .cghidEventTap)
-    }
-    pause(0.5)
-}
-
 func toolbox(_ query: String, _ choice: String, clickChoice: Bool = false, accessibleChoice: String? = nil) throws {
     try key(53)
     try key(40, [.maskCommand, .maskShift])
@@ -356,19 +340,20 @@ check("Find-in-Page") {
 
 check("New-window-link-isolation") {
     let draft = "Fixture draft survives"
-    func checkOpener() throws {
-        _ = try matches("Fixture Alpha", exact: true)
+    func checkOpener(_ stage: String) throws {
+        _ = try matches("Fixture Opener", exact: true)
         let address = try waitForControl("Address — Default identity")
         let url: String? = attribute(address, "AXValue")
-        guard url == "http://127.0.0.1:64791/alpha.html" else { throw SmokeError("Opener address changed to \(url ?? "missing")") }
+        guard url == "http://127.0.0.1:64791/opener.html" else { throw SmokeError("Opener address changed to \(url ?? "missing") \(stage)") }
         let field = try waitForControl("Draft", role: "AXTextArea")
         let value: String? = attribute(field, "AXValue")
-        guard value == draft else { throw SmokeError("Opener draft was lost") }
+        guard value == draft else { throw SmokeError("Opener draft was missing \(stage)") }
     }
-    try navigate("alpha")
+    try navigate("opener")
     let initialWindows: [AXUIElement] = attribute(appElement, "AXWindows") ?? []
     try clickControl("Draft", visibleText: "Draft", role: "AXTextArea")
-    try replace(draft)
+    try paste(draft)
+    try checkOpener("before opening the popup")
     try clickControl("Open separate fixture page", visibleText: "Open separate fixture page")
     _ = try matches("Popup")
     let popupWindows: [AXUIElement] = attribute(appElement, "AXWindows") ?? []
@@ -380,9 +365,9 @@ check("New-window-link-isolation") {
     guard popupURL == "http://127.0.0.1:64791/popup.html" else { throw SmokeError("The new view does not own the address field") }
     try key(40, .maskCommand)
     _ = try waitForControl("Search sites")
-    try paste("Fixture Alpha")
-    try clickControl("Fixture Alpha — Open page", visibleText: "Fixture Alpha")
-    try checkOpener()
+    try paste("Fixture Opener")
+    try clickControl("Fixture Opener — Open page", visibleText: "Fixture Opener")
+    try checkOpener("after switching back")
     try key(40, .maskCommand)
     _ = try waitForControl("Search sites")
     try paste("Fixture Popup")
@@ -393,7 +378,7 @@ check("New-window-link-isolation") {
     try key(36)
     _ = try matches("Popup")
     try key(13, .maskCommand)
-    try checkOpener()
+    try checkOpener("after closing the popup")
 }
 
 check("Rename-and-remove-bookmark") {
@@ -418,19 +403,29 @@ check("Rename-and-remove-bookmark") {
 }
 
 func saveFixture(_ name: String) throws -> Data {
-    let folder = ProcessInfo.processInfo.environment["THOR_SMOKE_DOWNLOADS"]!
     _ = try matches("Save As")
-    try key(5, [.maskCommand, .maskShift])
-    _ = try matches("Go to Folder")
-    try typeText(folder)
-    pause(1)
-    try key(36)
-    _ = try matches("Save As")
+    let visible = try capture()
+    print("Native Save As for \(name): \(visible.map(\.text).joined(separator: " | "))")
     try clickText("Save", exact: true)
-    let path = URL(fileURLWithPath: folder).appendingPathComponent(name)
+    let files = FileManager.default
+    let home = files.homeDirectoryForCurrentUser
+    let folders = [
+        home,
+        home.appendingPathComponent("Downloads"),
+        home.appendingPathComponent("Documents"),
+        home.appendingPathComponent("Desktop"),
+        files.temporaryDirectory,
+        URL(fileURLWithPath: files.currentDirectoryPath),
+    ]
     let deadline = Date().addingTimeInterval(8)
     repeat {
-        if let data = try? Data(contentsOf: path), !data.isEmpty { return data }
+        for folder in folders {
+            let path = folder.appendingPathComponent(name)
+            if let data = try? Data(contentsOf: path), !data.isEmpty {
+                print("Opened the saved fixture at \(path.path)")
+                return data
+            }
+        }
         pause(0.3)
     } while Date() < deadline
     throw SmokeError("The save dialog did not create \(name)")
@@ -438,13 +433,20 @@ func saveFixture(_ name: String) throws -> Data {
 
 check("API-environment-export") {
     try toolbox("replay request", "API workspace", clickChoice: true, accessibleChoice: "API workspace — Request editor")
+    try clickControl("Variables", visibleText: "Variables")
+    try clickControl("Run variables (JSON object of strings)", visibleText: "Run variables (JSON object of strings)")
+    try replace(#"{"theme":"dark","fixture_token":"disposable-fixture-value"}"#)
     let button = try waitForControl("Export variables (redacted)", role: "AXButton")
     if AXUIElementPerformAction(button, "AXPress" as CFString) != .success {
         try clickText("Export variables (redacted)", exact: true)
     }
     let saved = try saveFixture("thor-environment.json")
     let result = try JSONSerialization.jsonObject(with: saved) as? [String: Any]
-    guard let values = result?["values"] as? [[String: Any]], values.isEmpty else { throw SmokeError("The exported environment was incorrect") }
+    guard let values = result?["values"] as? [[String: Any]],
+          values.contains(where: { $0["key"] as? String == "theme" && $0["value"] as? String == "dark" }),
+          values.contains(where: { $0["key"] as? String == "fixture_token" && $0["value"] as? String == "" }) else {
+        throw SmokeError("The exported environment did not preserve the fixture value and redact the fixture token")
+    }
 }
 
 check("API-collection-export") {

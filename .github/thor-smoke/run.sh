@@ -2,15 +2,18 @@
 set -euo pipefail
 report="$RUNNER_TEMP/thor-smoke-report"
 fixtures="$RUNNER_TEMP/thor-smoke-fixtures"
-export THOR_SMOKE_DOWNLOADS="$RUNNER_TEMP/thor-smoke-downloads"
-mkdir -p "$report" "$fixtures" "$THOR_SMOKE_DOWNLOADS"
+mkdir -p "$report" "$fixtures"
 cat > "$fixtures/alpha.html" <<'HTML'
 <!doctype html><title>Fixture Alpha</title>
 <h1 style="font-size:48px">Fixture Alpha</h1>
 <p>spruce needle</p><p>aspen needle</p>
 <a href="/response.json" download="thor-site-fixture.json">Download website fixture</a>
-<a href="/popup.html" target="_blank">Open separate fixture page</a>
-<label>Draft <textarea></textarea></label>
+HTML
+cat > "$fixtures/opener.html" <<'HTML'
+<!doctype html><title>Fixture Opener</title>
+<h1 style="font-size:48px">Fixture Opener</h1>
+<p><a href="/popup.html" target="_blank">Open separate fixture page</a></p>
+<p><label>Draft <textarea aria-label="Draft" rows="3" cols="32"></textarea></label></p>
 HTML
 printf '<title>Fixture Beta</title><h1 style="font-size:48px">Fixture Beta</h1>' > "$fixtures/beta.html"
 printf '<title>Fixture Popup</title><h1 style="font-size:48px">Fixture Popup</h1>' > "$fixtures/popup.html"
