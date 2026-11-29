@@ -88,6 +88,26 @@ class ControlCenterUiTests(unittest.TestCase):
         self.expect(second).to_have_attribute("aria-pressed", "true")
         self.expect(first).to_have_attribute("aria-pressed", "false")
 
+    def test_filter_keeps_selection_and_restores_original_order(self):
+        first = self.pick("First tool")
+        self.pick("Second tool").click()
+        search = self.page.get_by_label("Find a feature")
+        search.fill("qa first")
+        self.expect(first).to_be_visible()
+        self.expect(self.pick("Second tool")).to_be_hidden()
+        self.expect(self.page.get_by_role("heading", name="Second tool")).to_be_visible()
+        self.expect(search).to_be_focused()
+
+        search.fill("no match")
+        empty = self.page.get_by_text("No features match. Try another name or domain.", exact=True)
+        self.expect(empty).to_be_visible()
+
+        search.clear()
+        buttons = self.page.locator("#features").get_by_role("button")
+        self.expect(buttons.nth(0)).to_have_accessible_name("First tool QA · Ready")
+        self.expect(buttons.nth(1)).to_have_accessible_name("Second tool QA · Ready")
+        self.expect(buttons.nth(1)).to_have_attribute("aria-pressed", "true")
+
     def test_inflight_result_stays_with_its_original_selection(self):
         result = self.page.locator("#feature-result")
         status = self.page.locator("#feature-status")
