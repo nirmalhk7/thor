@@ -113,10 +113,23 @@ func matches(_ text: String, exact: Bool = false, timeout: TimeInterval = 10) th
     throw SmokeError("Expected '\(text)'. Visible lines: \(latest.map(\.text).joined(separator: " | "))")
 }
 
-func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-        throw SmokeError("Thor was not in the foreground for key event \(code)")
+func requireThorForeground(for action: String) throws {
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return }
+    if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" {
+        for _ in 0..<3 {
+            let visible = try capture()
+            guard try declineRunnerNetworkPrompt(visible) else { break }
+            pause(0.5)
+            _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateIgnoringOtherApps])
+            pause(0.3)
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return }
+        }
     }
+    throw SmokeError("Thor was not in the foreground for \(action)")
+}
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
+    try requireThorForeground(for: "key event \(code)")
     for down in [true, false] {
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
             throw SmokeError("Unable to create key event \(code)")
@@ -128,9 +141,7 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
 }
 
 func click(_ point: CGPoint) throws {
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-        throw SmokeError("Thor was not in the foreground for the mouse event")
-    }
+    try requireThorForeground(for: "the mouse event")
     try postClick(point)
 }
 
@@ -143,7 +154,7 @@ func declineRunnerNetworkPrompt(_ visible: [VisibleText]) throws -> Bool {
         && lines.contains("on local networks?")
     guard hostedRunner || pythonFixture,
           let decline = visible.first(where: {
-              normalized($0.text).replacingOccurrences(of: "’", with: "'") == "don't allow"
+              normalized($0.text).filter { !$0.isWhitespace && $0 != "'" && $0 != "’" } == "dontallow"
           }) else { return false }
     try postClick(decline.point)
     print("Declined the hosted runner's local-network permission request")
