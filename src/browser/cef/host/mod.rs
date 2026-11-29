@@ -9,6 +9,7 @@ use crate::browser::session::BrowserSession;
 mod actions;
 mod commands;
 mod devtools;
+mod downloads;
 mod expiry;
 mod page_activity;
 mod palette;
@@ -592,6 +593,7 @@ wrap_client! {
         fn frame_handler(&self) -> Option<FrameHandler> { Some(page_activity::ActivityFrames::new(self.id)) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(NavigationState::new()) }
         fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(BrowserKeys::new()) }
+        fn download_handler(&self) -> Option<DownloadHandler> { Some(downloads::SiteDownloads::new()) }
         fn on_process_message_received(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, source_process: ProcessId, message: Option<&mut ProcessMessage>) -> i32 {
             if page_activity::receive(self.id, frame.as_deref(), source_process, message.as_deref()) {
                 return 1;

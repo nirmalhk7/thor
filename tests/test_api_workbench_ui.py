@@ -35,6 +35,7 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.addCleanup(self.page.close)
         self.page.add_init_script(
             """window.transfers = [];
+            window.exports = [];
             window.cancelled = [];
             window.cefQueryCancel = id => window.cancelled.push(id);
             window.cefQuery = ({request, onSuccess, onFailure}) => {
@@ -51,6 +52,7 @@ class ApiWorkbenchUiTests(unittest.TestCase):
                     onSuccess(JSON.stringify(saved));
                 } else if (command.command === "request_open") onSuccess(localStorage.getItem("fixture-request"));
                 else if (command.command === "api_send") window.transfers.push({command, onSuccess, onFailure});
+                else if (command.command === "api_export") window.exports.push({command, onSuccess, onFailure});
                 return window.transfers.length;
             };
             window.respond = (index, body = "{}") => window.transfers[index].onSuccess(JSON.stringify({
@@ -60,6 +62,34 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         )
         self.page.goto(self.url)
         self.expect(self.page.locator("#requests")).to_have_text("Save your first request here.")
+
+    def test_export_waits_for_native_save_and_reports_cancellation_or_failure(self):
+        status = self.page.locator("#message")
+        export_vars = self.page.get_by_role("button", name="Export variables (redacted)")
+        self.page.get_by_role("tab", name="Variables").click()
+        self.page.get_by_label("Run variables (JSON object of strings)").fill(
+            '{"theme":"dark","sample_token":"fixture-secret"}'
+        )
+        export_vars.click()
+        self.expect(status).to_have_text("Choose a location for the API export.")
+        request = self.page.evaluate("window.exports[0].command")
+        self.assertEqual(request["kind"], "environment")
+        self.assertEqual([entry["value"] for entry in request["document"]["values"]], ["dark", ""])
+        self.page.evaluate('window.exports[0].onSuccess(JSON.stringify({saved:false}))')
+        self.expect(status).to_have_text("Export cancelled.")
+
+        export_collection = self.page.get_by_role("button", name="Export saved requests")
+        export_collection.click()
+        self.expect(export_collection).to_be_disabled()
+        request = self.page.evaluate("window.exports[1].command")
+        self.assertEqual(request["kind"], "collection")
+        self.page.evaluate('window.exports[1].onSuccess(JSON.stringify({saved:true,path:"/tmp/fixture.json"}))')
+        self.expect(status).to_have_text("Saved to /tmp/fixture.json")
+
+        export_collection.click()
+        self.page.evaluate('window.exports[2].onFailure(400, "Could not save API export")')
+        self.expect(status).to_have_text("Could not save API export")
+        self.expect(status).to_have_attribute("data-error", "true")
 
     def test_send_reports_zero_checks_and_missing_empty_object(self):
         self.page.get_by_label("Request URL").fill("http://localhost/fixture")

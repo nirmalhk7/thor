@@ -168,6 +168,35 @@ fn privileged_tools_require_the_exact_internal_main_document() {
 }
 
 #[tokio::test]
+async fn api_export_is_scoped_to_the_trusted_api_document_and_requires_the_native_dialog() {
+    let command: WorkbenchCommand = serde_json::from_value(json!({
+        "command": "api_export",
+        "kind": "environment",
+        "document": {"values": []},
+    }))
+    .unwrap();
+    let allowed = thor::workbench::command_allowed;
+    assert!(allowed(thor::workbench::API_URL, true, &command));
+    assert!(!allowed(thor::workbench::API_URL, false, &command));
+    assert!(!allowed(thor::workbench::TOOLS_URL, true, &command));
+    assert!(!allowed("https://workbench/api", true, &command));
+
+    let path = std::env::temp_dir().join(format!(
+        "thor-export-command-{}.sqlite3",
+        std::process::id()
+    ));
+    let store = ProjectStore::open(&path).unwrap();
+    let http = HttpService::new().unwrap();
+    let error = Workbench::new(&http, &store)
+        .execute(command)
+        .await
+        .unwrap_err();
+    assert!(error.contains("native save dialog"));
+    drop(store);
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
 async fn saved_api_requests_reopen_from_the_real_project_database() {
     let path = std::env::temp_dir().join(format!("thor-workbench-{}.sqlite3", std::process::id()));
     let store = ProjectStore::open(&path).unwrap();

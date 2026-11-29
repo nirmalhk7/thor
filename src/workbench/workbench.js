@@ -240,16 +240,19 @@ $("collection-file").addEventListener("change", async event => {
   } catch(error){ message(error.message,true); }
 });
 $("export-collection").addEventListener("click", async () => {
+  const button = $("export-collection");
+  button.disabled = true;
   try {
-    if(!$("project").value) throw new Error("Select a project to export.");
-    const docs=await call({command:"request_list",project:$("project").value});
+    const project = $("project").value;
+    if(!project) throw new Error("Select a project to export.");
+    const name = $("project").selectedOptions[0]?.textContent;
+    const docs=await call({command:"request_list",project});
     const requests=[];
     for(const doc of docs){const opened=await call({command:"request_open",id:doc.id}); requests.push({title:opened.title,request:opened.request});}
-    const collection=ThorCollections.exportCollection($("project").selectedOptions[0]?.textContent,requests);
-    const blob=new Blob([JSON.stringify(collection,null,2)],{type:"application/json"});
-    const url=URL.createObjectURL(blob); const link=document.createElement("a"); link.href=url; link.download="thor-collection.json"; link.click(); setTimeout(()=>URL.revokeObjectURL(url),0);
-    message(`Exported ${requests.length} saved requests. Authentication references were omitted.`);
+    const collection=ThorCollections.exportCollection(name,requests);
+    await saveExport("collection", collection);
   } catch(error){message(error.message,true);}
+  finally { button.disabled = false; }
 });
 
 $("environment-file").addEventListener("change",async event=>{
@@ -257,10 +260,20 @@ $("environment-file").addEventListener("change",async event=>{
  try{if(file.size>1024*1024)throw new Error("Environment files must be at most 1 MiB.");const environment=ThorCollections.parseEnvironment(JSON.parse(await file.text()));$("variables").value=JSON.stringify(environment.values,null,2);message(`Loaded ${Object.keys(environment.values).length} local variables from ${environment.name}. Values stay in this workbench session.`);}
  catch(error){message(error.message,true);}
 });
-$("export-environment").addEventListener("click",()=>{
- try{const values=variables().overrides;const env=ThorCollections.exportEnvironment("Thor local environment",values);const blob=new Blob([JSON.stringify(env,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="thor-environment.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),0);message("Exported local variables; secret-named values were redacted.");}
- catch(error){message(error.message,true);}
+$("export-environment").addEventListener("click", async () => {
+  const button = $("export-environment");
+  button.disabled = true;
+  try {
+    await saveExport("environment", ThorCollections.exportEnvironment("Thor local environment", variables().overrides));
+  } catch (error) { message(error.message, true); }
+  finally { button.disabled = false; }
 });
+
+async function saveExport(kind, document) {
+  message("Choose a location for the API export.");
+  const result = await call({command: "api_export", kind, document});
+  message(result.saved ? `Saved to ${result.path}` : "Export cancelled.");
+}
 
 function renderChecks(response, source){
  const list=$("check-results");list.replaceChildren();

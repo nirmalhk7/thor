@@ -26,6 +26,10 @@ pub enum WorkbenchCommand {
         #[serde(default)]
         variables: Variables,
     },
+    ApiExport {
+        kind: super::export::ExportKind,
+        document: Value,
+    },
     SecretStore {
         value: String,
         #[serde(default)]
@@ -110,6 +114,9 @@ impl<'a> Workbench<'a> {
                     .await
                     .map_err(|error| error.to_string())?;
                 encode(response)
+            }
+            WorkbenchCommand::ApiExport { .. } => {
+                Err("API exports require the native save dialog.".into())
             }
             WorkbenchCommand::SecretStore { value, persistent } => {
                 let http = self.http.clone();

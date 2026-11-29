@@ -46,7 +46,7 @@ impl BrowserSideHandler for ToolHandler {
     // CEF's BrowserSideHandler trait requires all six parameters.
     fn on_query_str(
         &self,
-        _browser: Option<Browser>,
+        browser: Option<Browser>,
         frame: Option<Frame>,
         query_id: i64,
         request: &str,
@@ -92,6 +92,18 @@ impl BrowserSideHandler for ToolHandler {
             .unwrap()
             .insert(query_id, (cancel.clone(), callback));
         let pending = self.pending.clone();
+        if let WorkbenchCommand::ApiExport { kind, document } = command {
+            super::downloads::save_export(
+                browser,
+                kind,
+                document,
+                cancel,
+                Box::new(move |result| {
+                    reply(&pending, query_id, result);
+                }),
+            );
+            return true;
+        }
         let http = self.http.clone();
         tokio::spawn(async move {
             let result = match crate::AppState::global().projects() {
@@ -102,14 +114,7 @@ impl BrowserSideHandler for ToolHandler {
                 }
                 Err(error) => Err(error),
             };
-            let mut queries = pending.lock().unwrap();
-            if let Some((_, callback)) = queries.remove(&query_id) {
-                let callback = callback.lock().unwrap();
-                match result {
-                    Ok(value) => callback.success_str(&value.to_string()),
-                    Err(error) => callback.failure(400, &error),
-                }
-            }
+            reply(&pending, query_id, result);
         });
         true
     }
@@ -117,6 +122,17 @@ impl BrowserSideHandler for ToolHandler {
     fn on_query_canceled(&self, _browser: Option<Browser>, _frame: Option<Frame>, query_id: i64) {
         if let Some((cancel, _)) = self.pending.lock().unwrap().remove(&query_id) {
             cancel.cancel();
+        }
+    }
+}
+
+fn reply(pending: &Pending, query_id: i64, result: Result<serde_json::Value, String>) {
+    let query = pending.lock().unwrap().remove(&query_id);
+    if let Some((_, callback)) = query {
+        let callback = callback.lock().unwrap();
+        match result {
+            Ok(value) => callback.success_str(&value.to_string()),
+            Err(error) => callback.failure(400, &error),
         }
     }
 }

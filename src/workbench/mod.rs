@@ -2,6 +2,7 @@
 
 mod ai;
 mod commands;
+pub(crate) mod export;
 mod feature_inputs;
 mod persistence;
 mod web3;
@@ -69,6 +70,7 @@ pub fn command_allowed(url: &str, main_frame: bool, command: &WorkbenchCommand) 
         "/api" => matches!(
             command,
             WorkbenchCommand::ApiSend { .. }
+                | WorkbenchCommand::ApiExport { .. }
                 | WorkbenchCommand::SecretStore { .. }
                 | WorkbenchCommand::ProjectList
                 | WorkbenchCommand::ProjectCreate { .. }
