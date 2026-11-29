@@ -339,6 +339,41 @@ check("Find-in-Page") {
 }
 
 check("New-window-link-isolation") {
+    struct BrowserState: Decodable {
+        struct Page: Decodable {
+            let id: Int
+            let identity: Int
+            let path: String
+        }
+        let active_id: Int
+        let pages: [Page]
+    }
+    func readState() throws -> (BrowserState, String) {
+        let snapshot = Process()
+        let output = Pipe()
+        snapshot.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        snapshot.arguments = ["python3", ".github/thor-smoke/bridge.py", "dist/cef/Thor.app/Contents/MacOS/thor-labs", String(pid), "--snapshot"]
+        snapshot.standardOutput = output
+        try snapshot.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        snapshot.waitUntilExit()
+        guard snapshot.terminationStatus == 0 else { throw SmokeError("Could not capture the popup page state") }
+        return (try JSONDecoder().decode(BrowserState.self, from: data), String(decoding: data, as: UTF8.self))
+    }
+    func waitForState(_ stage: String, satisfying condition: (BrowserState) -> Bool) throws -> BrowserState {
+        let deadline = Date().addingTimeInterval(8)
+        var previous = ""
+        repeat {
+            let (state, snapshot) = try readState()
+            if snapshot != previous {
+                print("Popup snapshot \(stage): \(snapshot)", terminator: "")
+                previous = snapshot
+            }
+            if condition(state) { return state }
+            pause(0.25)
+        } while Date() < deadline
+        throw SmokeError("Browser state did not reach \(stage)")
+    }
     let draft = "Fixture draft survives"
     func checkOpener(_ stage: String) throws {
         _ = try matches("Fixture Opener", exact: true)
@@ -354,7 +389,21 @@ check("New-window-link-isolation") {
     try clickControl("Draft", visibleText: "Draft", role: "AXTextArea")
     try paste(draft)
     try checkOpener("before opening the popup")
+    let initial = try waitForState("before click") { state in
+        state.pages.contains { $0.id == state.active_id && $0.path == "/opener.html" }
+    }
+    guard let opener = initial.pages.first(where: { $0.id == initial.active_id }) else {
+        throw SmokeError("Could not resolve the opener")
+    }
     try clickControl("Open separate fixture page", visibleText: "Open separate fixture page")
+    let created = try waitForState("popup creation with the opener preserved") { state in
+        state.pages.contains { $0.id == opener.id && $0.path == "/opener.html" }
+            && state.pages.contains { $0.id != opener.id && $0.identity == opener.identity && $0.path == "/popup.html" }
+    }
+    guard let popup = created.pages.first(where: { $0.path == "/popup.html" && $0.id != opener.id }) else {
+        throw SmokeError("Could not resolve the new popup")
+    }
+    _ = try waitForState("popup activation") { $0.active_id == popup.id }
     _ = try matches("Popup")
     let popupWindows: [AXUIElement] = attribute(appElement, "AXWindows") ?? []
     guard !initialWindows.isEmpty, popupWindows.count == initialWindows.count else {
@@ -363,17 +412,12 @@ check("New-window-link-isolation") {
     let address = try waitForControl("Address — Default identity")
     let popupURL: String? = attribute(address, "AXValue")
     guard popupURL == "http://127.0.0.1:64791/popup.html" else { throw SmokeError("The new view does not own the address field") }
-    let snapshot = Process()
-    snapshot.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    snapshot.arguments = ["python3", ".github/thor-smoke/bridge.py", "dist/cef/Thor.app/Contents/MacOS/thor-labs", String(pid), "--snapshot"]
-    try snapshot.run()
-    snapshot.waitUntilExit()
-    guard snapshot.terminationStatus == 0 else { throw SmokeError("Could not capture the popup page state") }
     try key(40, .maskCommand)
     _ = try waitForControl("Search sites")
     try paste("Fixture Opener")
     _ = try waitForControl("Fixture Opener — Open page")
     try clickControl("Fixture Opener — Open page", visibleText: "Fixture Opener")
+    _ = try waitForState("opener reactivation through Sites") { $0.active_id == opener.id }
     try checkOpener("after switching back")
     try key(40, .maskCommand)
     _ = try waitForControl("Search sites")
@@ -383,8 +427,12 @@ check("New-window-link-isolation") {
         throw SmokeError("The opener history includes the popup")
     }
     try key(36)
+    _ = try waitForState("popup reactivation through Sites") { $0.active_id == popup.id }
     _ = try matches("Popup")
     try key(13, .maskCommand)
+    _ = try waitForState("popup closure and opener reactivation") { state in
+        state.active_id == opener.id && !state.pages.contains { $0.id == popup.id }
+    }
     try checkOpener("after closing the popup")
 }
 

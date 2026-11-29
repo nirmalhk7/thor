@@ -8,6 +8,24 @@ import sys
 import time
 
 
+def fixture_snapshot(state):
+    known_paths = ("/alpha.html", "/beta.html", "/opener.html", "/popup.html")
+    fixture_paths = {f"http://127.0.0.1:64791{path}": path for path in known_paths}
+    known_titles = {"Fixture Alpha", "Fixture Beta", "Fixture Opener", "Fixture Popup"}
+    return {
+        "active_id": state["active_target"]["id"],
+        "pages": [
+            {
+                "id": page["target"]["id"],
+                "identity": page["identity_id"],
+                "path": fixture_paths.get(page["url"], ""),
+                "title": page["title"] if page["title"] in known_titles else "",
+            }
+            for page in state["tabs"]
+        ],
+    }
+
+
 def main():
     binary, pid, *options = sys.argv[1:]
     show_snapshot = options == ["--snapshot"]
@@ -32,7 +50,7 @@ def main():
         assert state["runtime_status"] == "CEF running" and state["active_target"] is not None
         os.kill(int(pid), 0)
     if show_snapshot:
-        print(json.dumps(state))
+        print(json.dumps(fixture_snapshot(state)))
     else:
         print("PASS packaged stdio initializes and reads the browser state without closing Thor")
 
