@@ -241,6 +241,9 @@ func check(_ label: String, _ body: () throws -> Void) {
     } catch {
         failures += 1
         print("FAIL \(label): \(error)")
+        if let visible = try? capture() {
+            print("Visible after failure: \(visible.map(\.text).joined(separator: " | "))")
+        }
         try? FileManager.default.copyItem(at: screenshot, to: report.appendingPathComponent("\(label).png"))
         try? key(53)
     }
@@ -306,21 +309,31 @@ check("PR-36-bookmarks-and-API") {
 }
 
 check("Find-in-Page") {
+    func findNeedle() throws {
+        let input = try waitForControl("Find in page")
+        try clickControl("Find in page", visibleText: "Find in page")
+        try paste("needle")
+        let query: String? = attribute(input, "AXValue")
+        guard query == "needle" else { throw SmokeError("Find field did not accept the search text") }
+    }
+    func checkCount(_ expected: String) throws {
+        if accessibleControl(expected) == nil {
+            _ = try matches(expected)
+        }
+    }
     try navigate("alpha")
     try key(3, .maskCommand)
-    _ = try waitForControl("Find in page")
-    try paste("needle")
-    _ = try waitForControl("1 of 2")
+    try findNeedle()
+    try checkCount("1 of 2")
     try key(36)
-    _ = try waitForControl("2 of 2")
+    try checkCount("2 of 2")
     try key(36, .maskShift)
-    _ = try waitForControl("1 of 2")
+    try checkCount("1 of 2")
     try key(53)
     guard accessibleControl("Find in page") == nil else { throw SmokeError("Escape left Find visible") }
     try key(3, .maskCommand)
-    _ = try waitForControl("Find in page")
-    try paste("needle")
-    _ = try waitForControl("1 of 2")
+    try findNeedle()
+    try checkCount("1 of 2")
     try navigate("beta")
     guard accessibleControl("Find in page") == nil else { throw SmokeError("Navigation kept stale Find controls") }
 }
@@ -386,11 +399,13 @@ check("Rename-and-remove-bookmark") {
 func saveFixture(_ name: String) throws -> Data {
     let folder = ProcessInfo.processInfo.environment["THOR_SMOKE_DOWNLOADS"]!
     _ = try matches("Save As")
+    try replace(name)
     try key(5, [.maskCommand, .maskShift])
     try paste(folder)
+    pause(1)
     try key(36)
-    pause(0.5)
-    try key(36)
+    _ = try matches(URL(fileURLWithPath: folder).lastPathComponent)
+    try clickText("Save", exact: true)
     let path = URL(fileURLWithPath: folder).appendingPathComponent(name)
     let deadline = Date().addingTimeInterval(8)
     repeat {
@@ -410,7 +425,7 @@ check("Website-download") {
 
 check("API-environment-export") {
     try toolbox("replay request", "API workspace", clickChoice: true, accessibleChoice: "API workspace — Request editor")
-    try clickControl("Export variables (redacted)", visibleText: "Export variables")
+    try clickText("Export variables (redacted)", exact: true)
     let saved = try saveFixture("thor-environment.json")
     let result = try JSONSerialization.jsonObject(with: saved) as? [String: Any]
     guard let values = result?["values"] as? [[String: Any]], values.isEmpty else { throw SmokeError("The exported environment was incorrect") }
