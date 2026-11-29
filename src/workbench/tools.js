@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const choices = new Map();
+const drafts = new Map();
 let features = [], selected = null, selectionRevision = 0, busy = false;
 const waiting = "Another feature is running. Wait to run this one.";
 
@@ -48,17 +49,28 @@ function renderList() {
 
 function selectFeature(feature) {
   if (selected?.slug === feature?.slug) return;
+  if (selected) drafts.set(selected.slug, {
+    payload: $("feature-payload").value,
+    result: $("feature-result").textContent,
+  });
   selected = feature;
   selectionRevision += 1;
   $("feature-title").textContent = feature?.name ?? "Developer Control Center";
   $("feature-description").textContent = feature ? `${feature.category} · ${feature.slug}` : "Choose a registered feature to inspect captured evidence with Thor’s Rust engine.";
-  $("feature-payload").value = "{}"; $("feature-result").textContent = "";
-  status(readyStatus());
+  const draft = drafts.get(feature?.slug);
+  $("feature-payload").value = draft?.payload ?? "{}";
+  $("feature-result").textContent = draft?.result ?? "";
+  status(draft?.result && !busy ? "Complete" : readyStatus());
   // Keep the focused choice in the DOM instead of rebuilding the sidebar.
   syncSelection();
 }
 
 $("feature-search").addEventListener("input", renderList);
+$("feature-payload").addEventListener("input", () => {
+  selectionRevision += 1;
+  $("feature-result").textContent = "";
+  status(readyStatus());
+});
 $("feature-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (!selected?.enabled || busy) return;
@@ -80,7 +92,9 @@ $("feature-form").addEventListener("submit", async event => {
   } finally {
     busy = false;
     syncSelection();
-    if (revision !== selectionRevision && $("feature-status").textContent === waiting) status(readyStatus());
+    if (revision !== selectionRevision && $("feature-status").textContent === waiting) {
+      status($("feature-result").textContent ? "Complete" : readyStatus());
+    }
   }
 });
 
