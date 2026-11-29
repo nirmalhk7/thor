@@ -13,6 +13,9 @@ fn shortcut_action(key_code: u16, modifiers: NSEventModifierFlags) -> Option<sup
     match key_code {
         40 if modifiers.contains(NSEventModifierFlags::Shift) => Some(super::host::Action::Toolbox),
         40 => Some(super::host::Action::Sites),
+        3 if !modifiers.intersects(NSEventModifierFlags::Shift | NSEventModifierFlags::Option) => {
+            Some(super::host::Action::Find)
+        }
         _ => None,
     }
 }
@@ -34,6 +37,17 @@ mod tests {
         ));
         assert!(shortcut_action(40, NSEventModifierFlags::Shift).is_none());
         assert!(shortcut_action(39, command).is_none());
+    }
+
+    #[test]
+    fn command_f_reaches_find_from_native_focus() {
+        let command = NSEventModifierFlags::Command;
+        assert!(matches!(
+            shortcut_action(3, command),
+            Some(super::super::host::Action::Find)
+        ));
+        assert!(shortcut_action(3, command | NSEventModifierFlags::Shift).is_none());
+        assert!(shortcut_action(3, command | NSEventModifierFlags::Option).is_none());
     }
 }
 
