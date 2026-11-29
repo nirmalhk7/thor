@@ -208,9 +208,33 @@ $("new-request").addEventListener("click", () => {
 $("body-type").addEventListener("change", () => { $("body").disabled = $("body-type").value === "empty"; });
 $("auth-type").addEventListener("change", () => { state.auth = { type: "none" }; $("token").disabled = $("auth-type").value === "none"; $("token").value = ""; });
 $("request-form").addEventListener("input", () => { $("dirty").textContent = "Unsaved changes"; });
-for (const tab of document.querySelectorAll("[data-panel]")) tab.addEventListener("click", () => {
-  for (const item of document.querySelectorAll("[data-panel]")) { const active = item === tab; item.setAttribute("aria-selected", String(active)); $("panel-" + item.dataset.panel).hidden = !active; }
-});
+const editorTabs = Array.from(document.querySelectorAll("[data-panel]"));
+function selectEditorTab(tab) {
+  for (const item of editorTabs) {
+    const active = item === tab;
+    item.setAttribute("aria-selected", String(active));
+    item.tabIndex = active ? 0 : -1;
+    $("panel-" + item.dataset.panel).hidden = !active;
+  }
+}
+for (const [index, tab] of editorTabs.entries()) {
+  tab.addEventListener("click", () => selectEditorTab(tab));
+  tab.addEventListener("keydown", event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const count = editorTabs.length;
+    let next;
+    switch (event.key) {
+      case "ArrowLeft": next = (index + count - 1) % count; break;
+      case "ArrowRight": next = (index + 1) % count; break;
+      case "Home": next = 0; break;
+      case "End": next = count - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectEditorTab(editorTabs[next]);
+    editorTabs[next].focus();
+  });
+}
 $("copy-response").addEventListener("click", async () => {
   const response = state.response;
   if (!response) return;
@@ -228,15 +252,20 @@ projects().catch(error => message(error.message, true));
 $("collection-file").addEventListener("change", async event => {
   const file=event.target.files?.[0]; event.target.value=""; if(!file)return;
   try {
-    if(!$("project").value) throw new Error("Select or create a project before importing.");
-    if(file.size>2*1024*1024) throw new Error("Collection files must be at most 2 MiB.");
-    const imported=ThorCollections.parseCollection(JSON.parse(await file.text()));
-    if(!imported.requests.length) throw new Error("This collection contains no supported HTTP requests.");
-    let saved=0;
-    for(const item of imported.requests){
-      await call({command:"request_save",project:$("project").value,title:item.title,request:item.request}); saved++;
+    const project = $("project").value;
+    if (!project) throw new Error("Select or create a project before importing.");
+    const projectName = $("project").selectedOptions[0].textContent;
+    if (file.size > 2 * 1024 * 1024) throw new Error("Collection files must be at most 2 MiB.");
+    const imported = ThorCollections.parseCollection(JSON.parse(await file.text()));
+    if (!imported.requests.length) throw new Error("This collection contains no supported HTTP requests.");
+    let saved = 0;
+    for (const item of imported.requests) {
+      await call({ command: "request_save", project, title: item.title, request: item.request });
+      saved += 1;
     }
-    await requests(); message(`Imported ${saved} requests from ${imported.name}. No requests were sent.`);
+    if ($("project").value === project) await requests();
+    const destination = $("project").value === project ? "" : ` into ${projectName}`;
+    message(`Imported ${saved} requests from ${imported.name}${destination}. No requests were sent.`);
   } catch(error){ message(error.message,true); }
 });
 $("export-collection").addEventListener("click", async () => {

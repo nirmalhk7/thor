@@ -90,6 +90,7 @@ class ControlCenterUiTests(unittest.TestCase):
 
     def test_filter_keeps_selection_and_restores_original_order(self):
         first = self.pick("First tool")
+        original_button = first.element_handle()
         self.pick("Second tool").click()
         search = self.page.get_by_label("Find a feature")
         search.fill("qa first")
@@ -107,6 +108,7 @@ class ControlCenterUiTests(unittest.TestCase):
         self.expect(buttons.nth(0)).to_have_accessible_name("First tool QA · Ready")
         self.expect(buttons.nth(1)).to_have_accessible_name("Second tool QA · Ready")
         self.expect(buttons.nth(1)).to_have_attribute("aria-pressed", "true")
+        self.assertTrue(first.evaluate("(button, original) => button === original", original_button))
 
     def test_inflight_result_stays_with_its_original_selection(self):
         result = self.page.locator("#feature-result")
