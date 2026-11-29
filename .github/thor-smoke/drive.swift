@@ -113,10 +113,23 @@ func matches(_ text: String, exact: Bool = false, timeout: TimeInterval = 10) th
     throw SmokeError("Expected '\(text)'. Visible lines: \(latest.map(\.text).joined(separator: " | "))")
 }
 
-func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-        throw SmokeError("Thor was not in the foreground for key event \(code)")
+func requireThorForeground(for action: String) throws {
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return }
+    if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" {
+        for _ in 0..<3 {
+            let visible = try capture()
+            guard try declineRunnerNetworkPrompt(visible) else { break }
+            pause(0.5)
+            _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateIgnoringOtherApps])
+            pause(0.3)
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return }
+        }
     }
+    throw SmokeError("Thor was not in the foreground for \(action)")
+}
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
+    try requireThorForeground(for: "key event \(code)")
     for down in [true, false] {
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
             throw SmokeError("Unable to create key event \(code)")
@@ -128,18 +141,20 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
 }
 
 func click(_ point: CGPoint) throws {
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-        throw SmokeError("Thor was not in the foreground for the mouse event")
-    }
+    try requireThorForeground(for: "the mouse event")
     try postClick(point)
 }
 
 func declineRunnerNetworkPrompt(_ visible: [VisibleText]) throws -> Bool {
-    guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
-          visible.contains(where: { normalized($0.text).contains("hosted-compute-") }),
-          visible.contains(where: { normalized($0.text).contains("devices on local networks") }),
+    guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else { return false }
+    let lines = visible.map { normalized($0.text) }
+    let hostedRunner = lines.contains { $0.contains("hosted-compute-") }
+        && lines.contains { $0.contains("devices on local networks") }
+    let pythonFixture = lines.contains { $0.hasPrefix("allow ") && $0.contains("python") && $0.hasSuffix("to find devices") }
+        && lines.contains("on local networks?")
+    guard hostedRunner || pythonFixture,
           let decline = visible.first(where: {
-              normalized($0.text).replacingOccurrences(of: "’", with: "'") == "don't allow"
+              normalized($0.text).filter { !$0.isWhitespace && $0 != "'" && $0 != "’" } == "dontallow"
           }) else { return false }
     try postClick(decline.point)
     print("Declined the hosted runner's local-network permission request")
@@ -151,6 +166,11 @@ func postClick(_ point: CGPoint) throws {
         guard let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left) else {
             throw SmokeError("Unable to create mouse event")
         }
+        let modifiers = event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate])
+        if kind == .leftMouseDown && !modifiers.isEmpty {
+            print("Cleared inherited mouse modifiers \(modifiers.rawValue)")
+        }
+        event.flags = []
         event.post(tap: .cghidEventTap)
         pause(0.08)
     }
@@ -241,6 +261,9 @@ func check(_ label: String, _ body: () throws -> Void) {
     } catch {
         failures += 1
         print("FAIL \(label): \(error)")
+        if let visible = try? capture() {
+            print("Visible after failure: \(visible.map(\.text).joined(separator: " | "))")
+        }
         try? FileManager.default.copyItem(at: screenshot, to: report.appendingPathComponent("\(label).png"))
         try? key(53)
     }
@@ -306,49 +329,116 @@ check("PR-36-bookmarks-and-API") {
 }
 
 check("Find-in-Page") {
+    func findNeedle() throws {
+        let input = try waitForControl("Find in page")
+        try clickControl("Find in page", visibleText: "Find in page")
+        try paste("needle")
+        let query: String? = attribute(input, "AXValue")
+        guard query == "needle" else { throw SmokeError("Find field did not accept the search text") }
+    }
+    func checkCount(_ expected: String) throws {
+        if accessibleControl(expected) == nil {
+            _ = try matches(expected)
+        }
+    }
     try navigate("alpha")
     try key(3, .maskCommand)
-    _ = try waitForControl("Find in page")
-    try paste("needle")
-    _ = try waitForControl("1 of 2")
+    try findNeedle()
+    try checkCount("1 of 2")
     try key(36)
-    _ = try waitForControl("2 of 2")
+    try checkCount("2 of 2")
     try key(36, .maskShift)
-    _ = try waitForControl("1 of 2")
+    try checkCount("1 of 2")
     try key(53)
     guard accessibleControl("Find in page") == nil else { throw SmokeError("Escape left Find visible") }
     try key(3, .maskCommand)
-    _ = try waitForControl("Find in page")
-    try paste("needle")
-    _ = try waitForControl("1 of 2")
+    try findNeedle()
+    try checkCount("1 of 2")
     try navigate("beta")
     guard accessibleControl("Find in page") == nil else { throw SmokeError("Navigation kept stale Find controls") }
 }
 
 check("New-window-link-isolation") {
+    struct BrowserState: Decodable {
+        struct Page: Decodable {
+            let id: Int
+            let identity: Int
+            let path: String
+        }
+        let active_id: Int
+        let pages: [Page]
+    }
+    func readState() throws -> (BrowserState, String) {
+        let snapshot = Process()
+        let output = Pipe()
+        snapshot.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        snapshot.arguments = ["python3", ".github/thor-smoke/bridge.py", "dist/cef/Thor.app/Contents/MacOS/thor-labs", String(pid), "--snapshot"]
+        snapshot.standardOutput = output
+        try snapshot.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        snapshot.waitUntilExit()
+        guard snapshot.terminationStatus == 0 else { throw SmokeError("Could not capture the popup page state") }
+        return (try JSONDecoder().decode(BrowserState.self, from: data), String(decoding: data, as: UTF8.self))
+    }
+    func waitForState(_ stage: String, satisfying condition: (BrowserState) -> Bool) throws -> BrowserState {
+        let deadline = Date().addingTimeInterval(8)
+        var previous = ""
+        repeat {
+            let (state, snapshot) = try readState()
+            if snapshot != previous {
+                print("Popup snapshot \(stage): \(snapshot)", terminator: "")
+                previous = snapshot
+            }
+            if condition(state) { return state }
+            pause(0.25)
+        } while Date() < deadline
+        throw SmokeError("Browser state did not reach \(stage)")
+    }
     let draft = "Fixture draft survives"
-    func checkOpener() throws {
-        _ = try matches("Fixture Alpha", exact: true)
+    func checkOpener(_ stage: String) throws {
+        _ = try matches("Fixture Opener", exact: true)
         let address = try waitForControl("Address — Default identity")
         let url: String? = attribute(address, "AXValue")
-        guard url == "http://127.0.0.1:64791/alpha.html" else { throw SmokeError("Opener address changed to \(url ?? "missing")") }
+        guard url == "http://127.0.0.1:64791/opener.html" else { throw SmokeError("Opener address changed to \(url ?? "missing") \(stage)") }
         let field = try waitForControl("Draft", role: "AXTextArea")
         let value: String? = attribute(field, "AXValue")
-        guard value == draft else { throw SmokeError("Opener draft was lost") }
+        guard value == draft else { throw SmokeError("Opener draft was missing \(stage)") }
     }
-    try navigate("alpha")
+    try navigate("opener")
+    let initialWindows: [AXUIElement] = attribute(appElement, "AXWindows") ?? []
     try clickControl("Draft", visibleText: "Draft", role: "AXTextArea")
-    try replace(draft)
+    try paste(draft)
+    try checkOpener("before opening the popup")
+    let initial = try waitForState("before click") { state in
+        state.pages.contains { $0.id == state.active_id && $0.path == "/opener.html" }
+    }
+    guard let opener = initial.pages.first(where: { $0.id == initial.active_id }) else {
+        throw SmokeError("Could not resolve the opener")
+    }
     try clickControl("Open separate fixture page", visibleText: "Open separate fixture page")
-    _ = try matches("Fixture Popup", exact: true)
+    let created = try waitForState("popup creation with the opener preserved") { state in
+        state.pages.contains { $0.id == opener.id && $0.path == "/opener.html" }
+            && state.pages.contains { $0.id != opener.id && $0.identity == opener.identity && $0.path == "/popup.html" }
+    }
+    guard let popup = created.pages.first(where: { $0.path == "/popup.html" && $0.id != opener.id }) else {
+        throw SmokeError("Could not resolve the new popup")
+    }
+    _ = try waitForState("popup activation") { $0.active_id == popup.id }
+    _ = try matches("Popup")
+    let popupWindows: [AXUIElement] = attribute(appElement, "AXWindows") ?? []
+    guard !initialWindows.isEmpty, popupWindows.count == initialWindows.count else {
+        throw SmokeError("The popup changed the native window count")
+    }
     let address = try waitForControl("Address — Default identity")
     let popupURL: String? = attribute(address, "AXValue")
     guard popupURL == "http://127.0.0.1:64791/popup.html" else { throw SmokeError("The new view does not own the address field") }
     try key(40, .maskCommand)
     _ = try waitForControl("Search sites")
-    try paste("Fixture Alpha")
-    try clickControl("Fixture Alpha — Open page", visibleText: "Fixture Alpha")
-    try checkOpener()
+    try paste("Fixture Opener")
+    _ = try waitForControl("Fixture Opener — Open page")
+    try clickControl("Fixture Opener — Open page", visibleText: "Fixture Opener")
+    _ = try waitForState("opener reactivation through Sites") { $0.active_id == opener.id }
+    try checkOpener("after switching back")
     try key(40, .maskCommand)
     _ = try waitForControl("Search sites")
     try paste("Fixture Popup")
@@ -357,9 +447,13 @@ check("New-window-link-isolation") {
         throw SmokeError("The opener history includes the popup")
     }
     try key(36)
-    _ = try matches("Fixture Popup", exact: true)
+    _ = try waitForState("popup reactivation through Sites") { $0.active_id == popup.id }
+    _ = try matches("Popup")
     try key(13, .maskCommand)
-    try checkOpener()
+    _ = try waitForState("popup closure and opener reactivation") { state in
+        state.active_id == opener.id && !state.pages.contains { $0.id == popup.id }
+    }
+    try checkOpener("after closing the popup")
 }
 
 check("Rename-and-remove-bookmark") {
@@ -384,36 +478,50 @@ check("Rename-and-remove-bookmark") {
 }
 
 func saveFixture(_ name: String) throws -> Data {
-    let folder = ProcessInfo.processInfo.environment["THOR_SMOKE_DOWNLOADS"]!
     _ = try matches("Save As")
-    try key(5, [.maskCommand, .maskShift])
-    try paste(folder)
-    try key(36)
-    pause(0.5)
-    try key(36)
-    let path = URL(fileURLWithPath: folder).appendingPathComponent(name)
+    let visible = try capture()
+    print("Native Save As for \(name): \(visible.map(\.text).joined(separator: " | "))")
+    try clickText("Save", exact: true)
+    let files = FileManager.default
+    let home = files.homeDirectoryForCurrentUser
+    let folders = [
+        home,
+        home.appendingPathComponent("Downloads"),
+        home.appendingPathComponent("Documents"),
+        home.appendingPathComponent("Desktop"),
+        files.temporaryDirectory,
+        URL(fileURLWithPath: files.currentDirectoryPath),
+    ]
     let deadline = Date().addingTimeInterval(8)
     repeat {
-        if let data = try? Data(contentsOf: path), !data.isEmpty { return data }
+        for folder in folders {
+            let path = folder.appendingPathComponent(name)
+            if let data = try? Data(contentsOf: path), !data.isEmpty {
+                print("Opened the saved fixture at \(path.path)")
+                return data
+            }
+        }
         pause(0.3)
     } while Date() < deadline
     throw SmokeError("The save dialog did not create \(name)")
 }
 
-check("Website-download") {
-    try navigate("alpha")
-    try clickControl("Download website fixture", visibleText: "Download website fixture")
-    let saved = try saveFixture("thor-site-fixture.json")
-    let result = try JSONSerialization.jsonObject(with: saved) as? [String: String]
-    guard result?["message"] == "thor-local-smoke-ok" else { throw SmokeError("The downloaded site JSON was incorrect") }
-}
-
 check("API-environment-export") {
     try toolbox("replay request", "API workspace", clickChoice: true, accessibleChoice: "API workspace — Request editor")
-    try clickControl("Export variables (redacted)", visibleText: "Export variables")
+    try clickControl("Variables", visibleText: "Variables")
+    try clickControl("Run variables (JSON object of strings)", visibleText: "Run variables (JSON object of strings)")
+    try replace(#"{"theme":"dark","fixture_token":"disposable-fixture-value"}"#)
+    let button = try waitForControl("Export variables (redacted)", role: "AXButton")
+    if AXUIElementPerformAction(button, "AXPress" as CFString) != .success {
+        try clickText("Export variables (redacted)", exact: true)
+    }
     let saved = try saveFixture("thor-environment.json")
     let result = try JSONSerialization.jsonObject(with: saved) as? [String: Any]
-    guard let values = result?["values"] as? [[String: Any]], values.isEmpty else { throw SmokeError("The exported environment was incorrect") }
+    guard let values = result?["values"] as? [[String: Any]],
+          values.contains(where: { $0["key"] as? String == "theme" && $0["value"] as? String == "dark" }),
+          values.contains(where: { $0["key"] as? String == "fixture_token" && $0["value"] as? String == "" }) else {
+        throw SmokeError("The exported environment did not preserve the fixture value and redact the fixture token")
+    }
 }
 
 check("API-collection-export") {
@@ -433,6 +541,64 @@ check("API-collection-export") {
     guard let items = result?["item"] as? [[String: Any]], items.first?["name"] as? String == "Fixture JSON" else {
         throw SmokeError("The exported collection was incorrect")
     }
+}
+
+check("Website-download") {
+    try navigate("alpha")
+    try clickControl("Download website fixture", visibleText: "Download website fixture")
+    let saved = try saveFixture("thor-site-fixture.json")
+    let result = try JSONSerialization.jsonObject(with: saved) as? [String: String]
+    guard result?["message"] == "thor-local-smoke-ok" else { throw SmokeError("The downloaded site JSON was incorrect") }
+}
+
+
+check("Control Center search") {
+    func setSearch(_ text: String, replacing visibleText: String, until result: String) throws {
+        for _ in 0..<3 {
+            if let field = accessibleControl("Find a feature", role: "AXTextField")
+                ?? accessibleControl("Find a feature", role: "AXSearchField"),
+               AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue) == .success {
+                pause(0.2)
+            } else {
+                try clickText(visibleText, exact: true)
+            }
+            if text.isEmpty {
+                try key(0, .maskCommand)
+                try key(51)
+            } else {
+                try replace(text)
+            }
+            if (try? matches(result, timeout: 2)) != nil { return }
+        }
+        _ = try matches(result)
+    }
+
+    try toolbox("developer control center", "Developer Control Center")
+    _ = try matches("Component Tree Lens", exact: true)
+    try setSearch("performance-sla", replacing: "Search name, domain, or slug", until: "Performance SLA")
+    try clickText("Performance SLA", exact: true)
+    try setSearch("no matching fixture", replacing: "performance-sla", until: "No features match")
+    _ = try matches("Performance SLA", exact: true)
+    try setSearch("", replacing: "no matching fixture", until: "Component Tree Lens")
+}
+
+check("AI request inspector") {
+    try toolbox("inspect an ai request", "Inspect an AI request")
+    try clickControl("Request body (JSON)", visibleText: "Request body (JSON)", offsetY: 35)
+    try replace(#"{"model":"smoke-model","prompt":"Local smoke fixture"}"#)
+    try clickControl("Inspect request", visibleText: "Inspect request", role: "AXButton")
+    _ = try matches("Summary ready", exact: true)
+    _ = try waitForControl("Copy summary", role: "AXButton")
+}
+
+check("Ethereum call inspector") {
+    let fixture = try String(contentsOfFile: "tests/fixtures/web3_balance_call.json", encoding: .utf8)
+    try toolbox("inspect an ethereum call", "Inspect an Ethereum call")
+    try clickControl("Call request (JSON)", visibleText: "Call request (JSON)", offsetY: 35)
+    try replace(fixture)
+    try clickControl("Inspect call", visibleText: "Inspect call", role: "AXButton")
+    _ = try matches("Call decoded", exact: true)
+    _ = try matches("balanceOf(address)")
 }
 
 try? key(12, .maskCommand)

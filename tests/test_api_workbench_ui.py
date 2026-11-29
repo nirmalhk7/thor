@@ -1,6 +1,7 @@
 """Embedded API UI tests. Run with Python Playwright and THOR_TEST_CHROMIUM set."""
 
 import functools
+import json
 import os
 import threading
 import unittest
@@ -62,6 +63,61 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         )
         self.page.goto(self.url)
         self.expect(self.page.locator("#requests")).to_have_text("Save your first request here.")
+
+    def test_request_option_tabs_support_keyboard_navigation(self):
+        tabs = self.page.get_by_role("tablist", name="Request options")
+        params = tabs.get_by_role("tab", name="Params")
+        checks = tabs.get_by_role("tab", name="Checks")
+        params.focus()
+        self.page.keyboard.press("ArrowLeft")
+        self.expect(checks).to_be_focused(timeout=1000)
+        self.expect(checks).to_have_attribute("aria-selected", "true")
+        self.expect(params).to_have_attribute("tabindex", "-1")
+        self.page.keyboard.press("ArrowRight")
+        self.expect(params).to_be_focused()
+        self.page.keyboard.press("End")
+        self.expect(checks).to_be_focused()
+        self.page.keyboard.press("Home")
+        self.expect(params).to_be_focused()
+        self.page.keyboard.press("Tab")
+        self.expect(self.page.locator("#params")).to_be_focused()
+
+    def test_collection_import_keeps_original_project_while_switching(self):
+        self.page.evaluate("""() => {
+            const project = document.getElementById("project");
+            project.add(new Option("Other project", "p2"));
+            const original = window.cefQuery;
+            window.importProjects = [];
+            window.cefQuery = options => {
+                const command = JSON.parse(options.request);
+                if (command.command !== "request_save") return original(options);
+                window.importProjects.push(command.project);
+                const finish = () => options.onSuccess("{}");
+                if (window.importProjects.length === 1) window.finishImport = finish;
+                else finish();
+            };
+        }""")
+        self.page.locator("#collection-file").set_input_files({
+            "name": "fixtures.json",
+            "mimeType": "application/json",
+            "buffer": json.dumps({
+                "info": {
+                    "name": "Fixtures",
+                    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+                },
+                "item": [
+                    {"name": name, "request": {"method": "GET", "url": f"http://localhost/{name}"}}
+                    for name in ("first", "second")
+                ],
+            }).encode(),
+        })
+        self.page.wait_for_function("typeof window.finishImport === 'function'")
+        self.page.locator("#project").select_option("p2")
+        self.page.evaluate("window.finishImport()")
+        self.expect(self.page.locator("#message")).to_contain_text("Imported 2 requests")
+        self.assertEqual(self.page.evaluate("window.importProjects"), ["p1", "p1"])
+        self.expect(self.page.locator("#project")).to_have_value("p2")
+        self.assertEqual(self.page.evaluate("window.transfers"), [])
 
     def test_export_waits_for_native_save_and_reports_cancellation_or_failure(self):
         status = self.page.locator("#message")

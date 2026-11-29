@@ -9,6 +9,14 @@ on:
       - 'src/workbench/**'
       - 'src/mcp/**'
       - 'src/dx/bookmarks.rs'
+  pull_request:
+    paths:
+      - '.github/thor-smoke/**'
+      - '.github/workflows/packaged-browser-smoke.yml'
+      - 'src/workbench/tools.html'
+      - 'src/workbench/tools.js'
+      - 'src/workbench/workspace.css'
+      - 'tests/test_control_center_ui.py'
 permissions:
   contents: read
 jobs:
@@ -49,3 +57,21 @@ jobs:
           name: thor-packaged-browser-smoke
           path: ${{ runner.temp }}/thor-smoke-report
           if-no-files-found: ignore
+  hosted-workbench:
+    name: Hosted workbench (Chromium)
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test hosted workbench in Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/thor-playwright"
+          python="$RUNNER_TEMP/thor-playwright/bin/python"
+          "$python" -m pip install 'playwright==1.62.0'
+          "$python" -m playwright install chromium --no-shell
+          THOR_TEST_CHROMIUM=$("$python" -c $'from playwright.sync_api import sync_playwright\nwith sync_playwright() as browser: print(browser.chromium.executable_path)')
+          export THOR_TEST_CHROMIUM
+          "$python" -m unittest discover -s tests -p '*_ui.py' -v
