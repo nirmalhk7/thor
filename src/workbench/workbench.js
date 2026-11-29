@@ -183,6 +183,6 @@ $("export-environment").addEventListener("click",()=>{
 
 function renderChecks(response){
  const list=$("check-results");list.replaceChildren();
- try{const checks=ThorCollections.evaluateResponseChecks(response,$("response-checks").value);for(const check of checks){const item=document.createElement("li");item.textContent=`${check.passed?"PASS":"FAIL"} · ${check.name}`;list.append(item);}if(checks.length)message(`${checks.filter(x=>x.passed).length}/${checks.length} response checks passed.`);}
+ try{const checks=ThorCollections.evaluateResponseChecks(response,$("response-checks").value);for(const check of checks){const item=document.createElement("li");item.textContent=`${check.passed?"PASS":"FAIL"} · ${check.name}`;list.append(item);}if(checks.length)message(`${checks.filter(x=>x.passed).length}/${checks.length} response checks passed.`);else { const item=document.createElement("li");item.textContent="No response checks evaluated.";list.append(item); }}
  catch(error){message(error.message,true);}
 }

@@ -13,3 +13,50 @@ test('rejects literal credentials in headers, query and bodies before returning 
 test('environment values are local input and secret-named values are blanked on export',()=>{const {parseEnvironment,exportEnvironment}=require('../src/workbench/api-collections.js');const env=parseEnvironment({name:'Local',values:[{key:'base_url',value:'http://127.0.0.1:3000',enabled:true},{key:'api_token',value:'secret-value',enabled:true},{key:'disabled',value:'skip',enabled:false}]});assert.deepEqual(env.values,{base_url:'http://127.0.0.1:3000',api_token:'secret-value'});const out=exportEnvironment(env.name,env.values);assert.doesNotMatch(JSON.stringify(out),/secret-value/);assert.equal(out.values.find(item=>item.key==="api_token").value,"");});
 test('redacts legacy credentials from query, headers, JSON and form bodies on export',()=>{const saved={title:'unsafe legacy',request:{method:'POST',url:'http://user:pass@localhost/?api_key=old-query',headers:[{name:'Authorization',value:'Bearer old-header'}],query:[],body:{type:'json',value:{password:'old-body'}},auth:{type:'none'}}};const out=JSON.stringify(exportCollection('x',[saved]));for(const secret of ['old-query','old-header','old-body','user:pass@'])assert.doesNotMatch(out,new RegExp(secret));assert.match(out,/redacted_secret/)})
 test('evaluates declarative response checks without executing scripts',()=>{const {evaluateResponseChecks}=require('../src/workbench/api-collections.js');const response={status:200,headers:[{name:'content-type',value:'application/json'}],body:{encoding:'utf8',data:'{"ok":true,"meta":{"count":2}}'}};const checks=evaluateResponseChecks(response,{status:200,headers:{'Content-Type':'application/json'},json:{ok:true,meta:{count:2}}});assert.equal(checks.length,4);assert.ok(checks.every(x=>x.passed));assert.throws(()=>evaluateResponseChecks(response,{script:'alert(1)'}),/only status/);assert.throws(()=>evaluateResponseChecks({...response,body:{encoding:'base64',data:''}},{json:{ok:true}}),/UTF-8/)});
+
+test('evaluates scalar, null and empty object assertions explicitly', () => {
+  const { evaluateResponseChecks } = require('../src/workbench/api-collections.js');
+  const checks = (body, spec) => evaluateResponseChecks({ body: { encoding: 'utf8', data: JSON.stringify(body) } }, spec);
+  for (const value of [2, null, {}, [], [1, { a: 1, b: 2 }]]) {
+    assert.deepEqual(checks(value, { json: value }), [{ name: 'JSON body matches', passed: true }]);
+  }
+  for (const value of [2, null, [], { profile: {} }, { profile: { name: 'Thor' } }]) {
+    assert.deepEqual(checks({}, { json: value }).map(check => check.passed), [false]);
+  }
+  assert.deepEqual(checks({ profile: { name: 'Thor', active: true } }, { json: { profile: { name: 'Thor' } } })
+    .map(check => check.passed), [true]);
+  assert.deepEqual(checks({}, { headers: {} }), []);
+});
+
+test('preserves URL templates and supported bodies in export and re-import', () => {
+  const request = {
+    method: 'POST',
+    url: 'https://{{host}}/users/{{userId}}?kind={{type}}',
+    query: [{ name: 'page', value: '{{pageNumber}}' }, { name: 'api_token', value: 'secret' }],
+    body: { type: 'text', text: ' { "hello" : "world" }\n', content_type: 'text/markdown' },
+  };
+  const exported = exportCollection('Templates', [{ title: 'Example', request }]);
+  assert.equal(exported.item[0].request.url,
+    'https://{{host}}/users/{{userId}}?kind={{type}}&page={{pageNumber}}&api_token={{redacted_secret}}');
+  const reopened = parseCollection(exported).requests[0].request;
+  assert.equal(reopened.url, 'https://{{host}}/users/{{userId}}');
+  assert.deepEqual(reopened.query, [
+    { name: 'kind', value: '{{type}}' },
+    { name: 'page', value: '{{pageNumber}}' },
+    { name: 'api_token', value: '{{redacted_secret}}' },
+  ]);
+  assert.deepEqual(reopened.body, request.body);
+
+  request.body = { type: 'text', text: '', content_type: 'text/plain' };
+  assert.deepEqual(parseCollection(exportCollection('Empty text', [{ title: 'Example', request }]))
+    .requests[0].request.body, request.body);
+});
+
+test('rejects collection export when a named request has a binary body', () => {
+  const request = {
+    method: 'POST', url: 'http://localhost/',
+    body: { type: 'binary', data: 'AAH/', content_type: 'application/octet-stream' },
+  };
+  assert.throws(() => exportCollection('Binary fixture', [{ title: 'Upload file', request }]),
+    /Upload file.*binary body/);
+});
