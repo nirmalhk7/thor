@@ -1,0 +1,51 @@
+name: Thor packaged browser smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/thor-smoke/**'
+      - '.github/workflows/packaged-browser-smoke.yml'
+      - 'src/browser/**'
+      - 'src/workbench/**'
+      - 'src/mcp/**'
+      - 'src/dx/bookmarks.rs'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          cache-on-failure: true
+      - name: Compile native UI driver
+        run: swiftc .github/thor-smoke/drive.swift -o "$RUNNER_TEMP/thor-ui-driver"
+      - name: Stage and sign Thor.app
+        run: |
+          if ! command -v cmake >/dev/null || ! command -v ninja >/dev/null; then
+            brew install cmake ninja
+          fi
+          cargo build --locked --release --features cef-bundle --bin Thor --bin thor-labs --bin thor-package
+          "${CARGO_TARGET_DIR:-target}/release/thor-package" dist/cef
+          app=dist/cef/Thor.app
+          frameworks="$app/Contents/Frameworks"
+          codesign --force --sign - "$frameworks/Chromium Embedded Framework.framework"
+          for helper in "$frameworks"/Thor\ Helper*.app; do
+            codesign --force --sign - "$helper"
+          done
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+      - name: Launch packaged app and exercise the native controls
+        run: bash .github/thor-smoke/run.sh
+      - name: Upload fixture diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: thor-packaged-browser-smoke
+          path: ${{ runner.temp }}/thor-smoke-report
+          if-no-files-found: ignore

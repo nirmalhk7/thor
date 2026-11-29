@@ -1,0 +1,402 @@
+import AppKit
+import ApplicationServices
+import Foundation
+import Vision
+
+struct SmokeError: Error, CustomStringConvertible {
+    let description: String
+    init(_ message: String) { description = message }
+}
+
+struct VisibleText {
+    let text: String
+    let point: CGPoint
+}
+
+let pid = pid_t(CommandLine.arguments[1])!
+let appElement = AXUIElementCreateApplication(pid)
+let report = URL(fileURLWithPath: CommandLine.arguments[2])
+let screenshot = report.appendingPathComponent("latest.png")
+let pause = { (seconds: TimeInterval) in Thread.sleep(forTimeInterval: seconds) }
+
+func normalized(_ string: String) -> String {
+    string.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+func attribute<T>(_ element: AXUIElement, _ name: String) -> T? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+    return value as? T
+}
+
+func accessibleControl(_ name: String, role: String? = nil) -> AXUIElement? {
+    var pending = [appElement]
+    var visited = Set<CFHashCode>()
+    while let element = pending.popLast(), visited.count < 3000 {
+        if !visited.insert(CFHash(element)).inserted { continue }
+        let labels: [String] = ["AXTitle", "AXDescription"].compactMap { attribute(element, $0) }
+        let actualRole: String? = attribute(element, "AXRole")
+        if labels.contains(name) && (role == nil || role == actualRole) {
+            return element
+        }
+        let children: [AXUIElement] = attribute(element, "AXChildren") ?? []
+        pending.append(contentsOf: children.reversed())
+    }
+    return nil
+}
+
+func waitForControl(_ name: String, role: String? = nil) throws -> AXUIElement {
+    let deadline = Date().addingTimeInterval(8)
+    repeat {
+        if let control = accessibleControl(name, role: role) { return control }
+        pause(0.2)
+    } while Date() < deadline
+    throw SmokeError("Could not find accessible control '\(name)'")
+}
+
+func accessiblePoint(_ name: String, role: String? = nil) -> CGPoint? {
+    guard let element = accessibleControl(name, role: role),
+          let position: AXValue = attribute(element, "AXPosition"),
+          let size: AXValue = attribute(element, "AXSize") else { return nil }
+    var point = CGPoint.zero
+    var extent = CGSize.zero
+    guard AXValueGetValue(position, .cgPoint, &point), AXValueGetValue(size, .cgSize, &extent),
+          extent.width > 0, extent.height > 0 else { return nil }
+    return CGPoint(x: point.x + extent.width / 2, y: point.y + extent.height / 2)
+}
+
+func capture() throws -> [VisibleText] {
+    let command = Process()
+    command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    command.arguments = ["-x", "-m", screenshot.path]
+    try command.run()
+    command.waitUntilExit()
+    guard command.terminationStatus == 0 else {
+        throw SmokeError("screencapture exited with \(command.terminationStatus)")
+    }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    try VNImageRequestHandler(url: screenshot, options: [:]).perform([request])
+    let display = CGDisplayBounds(CGMainDisplayID())
+    return (request.results ?? []).compactMap { observation in
+        guard let text = observation.topCandidates(1).first?.string else { return nil }
+        let rect = observation.boundingBox
+        return VisibleText(
+            text: text,
+            point: CGPoint(
+                x: display.minX + rect.midX * display.width,
+                y: display.minY + (1 - rect.midY) * display.height
+            )
+        )
+    }.sorted { $0.point.y < $1.point.y }
+}
+
+func matches(_ text: String, exact: Bool = false, timeout: TimeInterval = 10) throws -> VisibleText {
+    let end = Date().addingTimeInterval(timeout)
+    let needle = normalized(text)
+    var latest: [VisibleText] = []
+    repeat {
+        latest = try capture()
+        if try declineRunnerNetworkPrompt(latest) {
+            pause(0.5)
+            continue
+        }
+        if let found = latest.first(where: {
+            let candidate = normalized($0.text)
+            return exact ? candidate == needle : candidate.contains(needle)
+        }) {
+            return found
+        }
+        pause(0.4)
+    } while Date() < end
+    throw SmokeError("Expected '\(text)'. Visible lines: \(latest.map(\.text).joined(separator: " | "))")
+}
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        throw SmokeError("Thor was not in the foreground for key event \(code)")
+    }
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
+            throw SmokeError("Unable to create key event \(code)")
+        }
+        event.flags = flags
+        event.post(tap: .cghidEventTap)
+    }
+    pause(0.2)
+}
+
+func click(_ point: CGPoint) throws {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        throw SmokeError("Thor was not in the foreground for the mouse event")
+    }
+    try postClick(point)
+}
+
+func declineRunnerNetworkPrompt(_ visible: [VisibleText]) throws -> Bool {
+    guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
+          visible.contains(where: { normalized($0.text).contains("hosted-compute-") }),
+          visible.contains(where: { normalized($0.text).contains("devices on local networks") }),
+          let decline = visible.first(where: {
+              normalized($0.text).replacingOccurrences(of: "’", with: "'") == "don't allow"
+          }) else { return false }
+    try postClick(decline.point)
+    print("Declined the hosted runner's local-network permission request")
+    return true
+}
+
+func postClick(_ point: CGPoint) throws {
+    for kind: CGEventType in [.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left) else {
+            throw SmokeError("Unable to create mouse event")
+        }
+        event.post(tap: .cghidEventTap)
+        pause(0.08)
+    }
+    pause(0.3)
+}
+
+func clickText(_ text: String, exact: Bool = false, offsetY: CGFloat = 0) throws {
+    let target = try matches(text, exact: exact).point
+    try click(CGPoint(x: target.x, y: target.y + offsetY))
+}
+
+func clickControl(_ name: String, visibleText: String, role: String? = nil, offsetY: CGFloat = 0) throws {
+    if let point = accessiblePoint(name, role: role) {
+        try click(point)
+    } else {
+        try clickText(visibleText, offsetY: offsetY)
+    }
+}
+
+func paste(_ text: String) throws {
+    NSPasteboard.general.clearContents()
+    guard NSPasteboard.general.setString(text, forType: .string) else {
+        throw SmokeError("Unable to set fixture clipboard")
+    }
+    try key(9, .maskCommand)
+}
+
+func replace(_ text: String) throws {
+    try key(0, .maskCommand)
+    try paste(text)
+}
+
+func toolbox(_ query: String, _ choice: String, clickChoice: Bool = false, accessibleChoice: String? = nil) throws {
+    try key(53)
+    try key(40, [.maskCommand, .maskShift])
+    _ = try waitForControl("Search toolbox")
+    try paste(query)
+    if clickChoice {
+        if let accessibleChoice {
+            _ = try waitForControl(accessibleChoice)
+            try clickControl(accessibleChoice, visibleText: choice)
+        } else {
+            try clickText(choice, exact: true)
+        }
+    } else {
+        _ = try matches(choice, exact: true)
+        try key(36)
+    }
+}
+
+func navigate(_ page: String, byClick: Bool = false) throws {
+    if byClick {
+        try clickControl("Address — Default identity", visibleText: "Enter a URL or localhost address")
+    } else {
+        try key(37, .maskCommand)
+    }
+    try replace("http://127.0.0.1:64791/\(page).html")
+    try key(36)
+    _ = try matches("Fixture \(page.capitalized)", exact: true)
+}
+
+let startupLimit = Date().addingTimeInterval(12)
+var running = NSRunningApplication(processIdentifier: pid)
+while running == nil && Date() < startupLimit {
+    pause(0.2)
+    running = NSRunningApplication(processIdentifier: pid)
+}
+guard let app = running else {
+    print("Thor process \(pid) did not reach AppKit")
+    exit(1)
+}
+print("Runner event access=\(CGPreflightPostEventAccess()), screen recording access=\(CGPreflightScreenCaptureAccess())")
+_ = app.activate(options: [.activateIgnoringOtherApps])
+
+do {
+    _ = try matches("What are you working on", timeout: 25)
+    print("PASS AppKit launched the packaged Thor window and CEF rendered the workspace")
+} catch {
+    print("FAIL packaged launch: \(error)")
+    exit(1)
+}
+
+var failures = 0
+func check(_ label: String, _ body: () throws -> Void) {
+    do {
+        try body()
+        print("PASS \(label)")
+    } catch {
+        failures += 1
+        print("FAIL \(label): \(error)")
+        try? FileManager.default.copyItem(at: screenshot, to: report.appendingPathComponent("\(label).png"))
+        try? key(53)
+    }
+}
+
+check("PR-29-Sites-native-pin-controls") {
+    try navigate("alpha", byClick: true)
+    try key(17, .maskCommand)
+    _ = try matches("What are you working on")
+    try navigate("beta")
+    try key(40, .maskCommand)
+    _ = try waitForControl("Search sites")
+    try paste("Fixture Alpha")
+    _ = try waitForControl("Pin Fixture Alpha")
+    try key(36, .maskAlternate)
+    _ = try waitForControl("Unpin Fixture Alpha")
+    let search = try waitForControl("Search sites")
+    let query: String? = attribute(search, "AXValue")
+    guard query == "Fixture Alpha" else { throw SmokeError("Sites search changed after pinning") }
+    try clickControl("Unpin Fixture Alpha", visibleText: "Unpin")
+    _ = try waitForControl("Pin Fixture Alpha")
+    try key(53)
+    _ = try matches("Fixture Beta", exact: true)
+    try clickControl("Developer toolbox", visibleText: "⌘+⇧+K")
+    _ = try waitForControl("Search toolbox")
+    try key(53)
+    try clickControl("Sites", visibleText: "⌘+K")
+    _ = try waitForControl("Search sites")
+    try key(53)
+}
+
+check("PR-36-bookmarks-and-API") {
+    try navigate("alpha")
+    try toolbox("bookmark current page", "Bookmark current page")
+    _ = try waitForControl("Search sites")
+    let dataDir = ProcessInfo.processInfo.environment["THOR_DATA_DIR"]!
+    let path = "\(dataDir)/bookmarks.json"
+    let attributes = try FileManager.default.attributesOfItem(atPath: path)
+    guard (attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600 else {
+        throw SmokeError("Bookmark permissions are not 0600")
+    }
+    let data = try Data(contentsOf: URL(fileURLWithPath: path))
+    guard let content = String(data: data, encoding: .utf8),
+          content.contains("http://127.0.0.1:64791/alpha.html") else {
+        throw SmokeError("Saved bookmark file does not contain the fixture page")
+    }
+    try toolbox("replay request", "API workspace", clickChoice: true, accessibleChoice: "API workspace — Request editor")
+    _ = try waitForControl("Request URL")
+    try clickControl("Request URL", visibleText: "https://api.example.com/resource")
+    try paste("http://127.0.0.1:64791/response.json")
+    try key(36, .maskCommand)
+    _ = try matches("Request completed.")
+    try clickText("Copy body", exact: true)
+    let clipboardDeadline = Date().addingTimeInterval(3)
+    while NSPasteboard.general.string(forType: .string)?.contains("thor-local-smoke-ok") != true {
+        if Date() >= clipboardDeadline {
+            try key(121)
+            _ = try matches("thor-local-smoke-ok")
+            break
+        }
+        pause(0.15)
+    }
+}
+
+check("Find-in-Page") {
+    try navigate("alpha")
+    try key(3, .maskCommand)
+    _ = try waitForControl("Find in page")
+    try paste("needle")
+    _ = try waitForControl("1 of 2")
+    try key(36)
+    _ = try waitForControl("2 of 2")
+    try key(36, .maskShift)
+    _ = try waitForControl("1 of 2")
+    try key(53)
+    guard accessibleControl("Find in page") == nil else { throw SmokeError("Escape left Find visible") }
+    try key(3, .maskCommand)
+    _ = try waitForControl("Find in page")
+    try paste("needle")
+    _ = try waitForControl("1 of 2")
+    try navigate("beta")
+    guard accessibleControl("Find in page") == nil else { throw SmokeError("Navigation kept stale Find controls") }
+}
+
+check("Rename-and-remove-bookmark") {
+    try navigate("alpha")
+    try toolbox("bookmark current page", "Bookmark current page")
+    _ = try waitForControl("Search sites")
+    _ = try waitForControl("Rename bookmark")
+    try key(36, .maskAlternate)
+    _ = try waitForControl("Bookmark title")
+    try replace("Renamed smoke bookmark")
+    try key(36)
+    _ = try matches("Bookmark renamed")
+    let dataDir = ProcessInfo.processInfo.environment["THOR_DATA_DIR"]!
+    let store = URL(fileURLWithPath: dataDir).appendingPathComponent("bookmarks.json")
+    let readStore = { try String(contentsOf: store, encoding: .utf8) }
+    guard try readStore().contains("Renamed smoke bookmark") else { throw SmokeError("Rename was not persisted") }
+    try clickControl("Remove bookmark", visibleText: "Remove")
+    _ = try matches("Bookmark removed")
+    guard !(try readStore().contains("Renamed smoke bookmark")) else { throw SmokeError("Remove was not persisted") }
+    try key(53)
+    _ = try matches("Fixture Alpha", exact: true)
+}
+
+func saveFixture(_ name: String) throws -> Data {
+    let folder = ProcessInfo.processInfo.environment["THOR_SMOKE_DOWNLOADS"]!
+    _ = try matches("Save As")
+    try key(5, [.maskCommand, .maskShift])
+    try paste(folder)
+    try key(36)
+    pause(0.5)
+    try key(36)
+    let path = URL(fileURLWithPath: folder).appendingPathComponent(name)
+    let deadline = Date().addingTimeInterval(8)
+    repeat {
+        if let data = try? Data(contentsOf: path), !data.isEmpty { return data }
+        pause(0.3)
+    } while Date() < deadline
+    throw SmokeError("The save dialog did not create \(name)")
+}
+
+check("Website-download") {
+    try navigate("alpha")
+    try clickControl("Download website fixture", visibleText: "Download website fixture")
+    let saved = try saveFixture("thor-site-fixture.json")
+    let result = try JSONSerialization.jsonObject(with: saved) as? [String: String]
+    guard result?["message"] == "thor-local-smoke-ok" else { throw SmokeError("The downloaded site JSON was incorrect") }
+}
+
+check("API-environment-export") {
+    try toolbox("replay request", "API workspace", clickChoice: true, accessibleChoice: "API workspace — Request editor")
+    try clickControl("Export variables (redacted)", visibleText: "Export variables")
+    let saved = try saveFixture("thor-environment.json")
+    let result = try JSONSerialization.jsonObject(with: saved) as? [String: Any]
+    guard let values = result?["values"] as? [[String: Any]], values.isEmpty else { throw SmokeError("The exported environment was incorrect") }
+}
+
+check("API-collection-export") {
+    try clickControl("New project name", visibleText: "New project name")
+    try replace("Smoke project")
+    try clickControl("Create", visibleText: "Create")
+    _ = try matches("Save your first request here.")
+    try clickControl("Request URL", visibleText: "https://api.example.com/resource")
+    try replace("http://127.0.0.1:64791/response.json")
+    try clickControl("Request name", visibleText: "Request name")
+    try replace("Fixture JSON")
+    try clickControl("Save request", visibleText: "Save request")
+    _ = try matches("Saved to project")
+    try clickControl("Export saved requests", visibleText: "Export saved requests")
+    let saved = try saveFixture("thor-collection.json")
+    let result = try JSONSerialization.jsonObject(with: saved) as? [String: Any]
+    guard let items = result?["item"] as? [[String: Any]], items.first?["name"] as? String == "Fixture JSON" else {
+        throw SmokeError("The exported collection was incorrect")
+    }
+}
+
+try? key(12, .maskCommand)
+exit(failures == 0 ? 0 : 1)

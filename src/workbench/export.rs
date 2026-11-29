@@ -1,4 +1,5 @@
 use serde::Deserialize;
+#[cfg(any(test, feature = "cef-runtime"))]
 use serde_json::Value;
 
 #[derive(Deserialize)]
