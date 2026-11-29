@@ -98,7 +98,7 @@ async fn stdio_binary_reads_native_bridge_state_and_leaves_the_listener_running(
     let tools = json!({"jsonrpc":"2.0","id":2,"method":"tools/list"});
     let state =
         json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"thor_tabs_list"}});
-    let rename =
+    let mutation =
         json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"thor_tabs_close"}});
     let input = format!("{initialize}\n{tools}\n{state}\n{mutation}\n");
     for _ in 0..2 {
