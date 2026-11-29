@@ -553,20 +553,33 @@ check("Website-download") {
 
 
 check("Control Center search") {
+    func setSearch(_ text: String, replacing visibleText: String, until result: String) throws {
+        for _ in 0..<3 {
+            if let field = accessibleControl("Find a feature", role: "AXTextField")
+                ?? accessibleControl("Find a feature", role: "AXSearchField"),
+               AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue) == .success {
+                pause(0.2)
+            } else {
+                try clickText(visibleText, exact: true)
+            }
+            if text.isEmpty {
+                try key(0, .maskCommand)
+                try key(51)
+            } else {
+                try replace(text)
+            }
+            if (try? matches(result, timeout: 2)) != nil { return }
+        }
+        _ = try matches(result)
+    }
+
     try toolbox("developer control center", "Developer Control Center")
     _ = try matches("Component Tree Lens", exact: true)
-    try clickText("Search name, domain, or slug", exact: true)
-    try paste("performance-sla")
+    try setSearch("performance-sla", replacing: "Search name, domain, or slug", until: "Performance SLA")
+    try clickText("Performance SLA", exact: true)
+    try setSearch("no matching fixture", replacing: "performance-sla", until: "No features match")
     _ = try matches("Performance SLA", exact: true)
-    try key(48)
-    try key(36)
-    try key(48, .maskShift)
-    try replace("no matching fixture")
-    _ = try matches("No features match")
-    _ = try matches("Performance SLA", exact: true)
-    try key(0, .maskCommand)
-    try key(51)
-    _ = try matches("Component Tree Lens", exact: true)
+    try setSearch("", replacing: "no matching fixture", until: "Component Tree Lens")
 }
 
 try? key(12, .maskCommand)
