@@ -121,6 +121,17 @@ fn new_tab(identity: u64, url: &str) -> anyhow::Result<u64> {
         Ok((id, host.contexts[&identity].clone(), content))
     })
     .ok_or_else(|| anyhow::anyhow!("CEF host unavailable"))??;
+    create_page_view(id, url, &mut context, &content, true)?;
+    Ok(id)
+}
+
+fn create_page_view(
+    id: u64,
+    url: &str,
+    context: &mut RequestContext,
+    content: &Panel,
+    foreground: bool,
+) -> anyhow::Result<()> {
     let mut client = TabClient::new(id);
     let mut delegate = TabViewDelegate::new(id);
     let view = browser_view_create(
@@ -128,17 +139,23 @@ fn new_tab(identity: u64, url: &str) -> anyhow::Result<u64> {
         Some(&CefString::from(url)),
         Some(&BrowserSettings::default()),
         None,
-        Some(&mut context),
+        Some(context),
         Some(&mut delegate),
     );
     let Some(view) = view else {
         with_host(|host| host.session.close_tab(id));
         anyhow::bail!("CEF browser creation failed");
     };
+    view.set_visible(i32::from(foreground));
     with_host(|host| host.views.insert(id, view.clone()));
     content.add_child_view(Some(&mut View::from(&view)));
-    activate(id);
-    Ok(id)
+    if foreground {
+        activate(id);
+    } else {
+        commands::publish();
+        expiry::schedule();
+    }
+    Ok(())
 }
 
 fn activate(id: u64) {
@@ -732,6 +749,9 @@ wrap_textfield_delegate! {
 wrap_request_handler! {
     struct WorkspaceRequest { id: u64 }
     impl RequestHandler {
+        fn on_open_urlfrom_tab(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, target_url: Option<&CefString>, disposition: WindowOpenDisposition, user_gesture: i32) -> i32 {
+            popups::open_disposition(self.id, browser, target_url, disposition, user_gesture)
+        }
         fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _request: Option<&mut Request>, _user_gesture: i32, _is_redirect: i32) -> i32 {
             if frame.as_ref().is_some_and(|frame| frame.is_main() == 1) {
                 find::page_changed(self.id, browser.as_deref());

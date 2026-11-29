@@ -27,6 +27,7 @@ struct Search {
     count: i32,
     ordinal: i32,
     finished: bool,
+    requested_initial_selection: bool,
 }
 
 impl Search {
@@ -53,8 +54,10 @@ impl Search {
         if count >= 0 {
             self.count = count;
         }
-        if ordinal >= 0 {
+        if ordinal > 0 {
             self.ordinal = ordinal;
+        } else if count == 0 {
+            self.ordinal = 0;
         }
         self.finished = finished;
         true
@@ -67,6 +70,8 @@ impl Search {
             "Searching…".into()
         } else if self.count == 0 {
             "No matches".into()
+        } else if self.ordinal <= 0 {
+            format!("{} matches", self.count)
         } else {
             format!("{} of {}", self.ordinal, self.count)
         }
@@ -303,13 +308,22 @@ wrap_find_handler! {
     pub(super) struct Results;
     impl FindHandler {
         fn on_find_result(&self, browser: Option<&mut Browser>, identifier: i32, count: i32, _rect: Option<&Rect>, ordinal: i32, final_update: i32) {
-            FIND.with(|cell| {
+            let select_first_match = FIND.with(|cell| {
                 let mut state = cell.borrow_mut();
-                let Some(bar) = state.as_mut() else { return; };
-                if browser.is_some_and(|browser| browser.identifier() == bar.browser_id)
-                    && bar.search.record(identifier, count, ordinal, final_update != 0)
-                { show_status(bar); }
+                let Some(bar) = state.as_mut() else { return false; };
+                if !browser.is_some_and(|browser| browser.identifier() == bar.browser_id)
+                    || !bar.search.record(identifier, count, ordinal, final_update != 0)
+                { return false; }
+                show_status(bar);
+                let search = &mut bar.search;
+                if search.finished && search.count > 0 && search.ordinal == 0 && !search.requested_initial_selection {
+                    search.requested_initial_selection = true;
+                    true
+                } else {
+                    false
+                }
             });
+            if select_first_match { queue(FindAction::Next); }
         }
     }
 }
@@ -357,6 +371,7 @@ mod tests {
         assert!(find.set_query("fixture".into()));
         assert_eq!(find.label(), "Searching…");
         assert!(find.record(8, 3, 1, true));
+        assert!(find.record(8, 3, 0, true));
         assert!(!find.record(7, 0, 0, true));
         assert_eq!(find.label(), "1 of 3");
         assert!(find.record(9, -1, 2, true));
