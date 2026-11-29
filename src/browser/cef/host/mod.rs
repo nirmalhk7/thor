@@ -271,10 +271,10 @@ fn add_shortcut(panel: &Panel, legend: &str, name: &str, action: Action) {
     if let Some(button) = add_button(panel, legend, action) {
         button.set_accessible_name(Some(&CefString::from(name)));
         button.set_tooltip_text(Some(&CefString::from(name)));
-        button.set_background_color(theme::SHORTCUT);
+        button.set_background_color(theme::SHORTCUT_BACKGROUND);
         button.set_font_list(Some(&CefString::from(theme::DETAIL_FONT)));
-        // Dark text on the export’s grey pill preserves small-text contrast.
-        button.set_enabled_text_colors(theme::CHROME);
+        button.set_enabled_text_colors(theme::SHORTCUT_TEXT);
+        button.set_focusable(1);
         button.set_minimum_size(Some(&Size {
             width: 0,
             height: theme::FIELD_HEIGHT,
@@ -655,7 +655,20 @@ wrap_display_handler! {
 wrap_button_delegate! {
     struct ControlDelegate { action: Action }
     impl ViewDelegate {}
-    impl ButtonDelegate { fn on_button_pressed(&self, _button: Option<&mut Button>) { perform(&self.action); } }
+    impl ButtonDelegate {
+        fn on_button_pressed(&self, _button: Option<&mut Button>) { perform(&self.action); }
+        fn on_button_state_changed(&self, button: Option<&mut Button>) {
+            if matches!(self.action, Action::Sites | Action::Toolbox) {
+                if let Some(button) = button {
+                    let color = match button.state() {
+                        ButtonState::HOVERED | ButtonState::PRESSED => theme::SHORTCUT_HIGHLIGHT,
+                        _ => theme::SHORTCUT_BACKGROUND,
+                    };
+                    button.set_background_color(color);
+                }
+            }
+        }
+    }
 }
 
 wrap_textfield_delegate! {

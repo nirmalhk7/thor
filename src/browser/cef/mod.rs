@@ -60,7 +60,7 @@ pub fn run() -> anyhow::Result<()> {
         persist_session_cookies: 1,
         log_severity: LogSeverity::DISABLE,
         user_agent_product: CefString::from("Thor"),
-        background_color: 0xff151a20,
+        // Windowed CEF uses the browser's white canvas when a document has no color.
         #[cfg(target_os = "macos")]
         keychain_service_name: CefString::from(KEYCHAIN_SERVICE_NAME),
         #[cfg(target_os = "macos")]

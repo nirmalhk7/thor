@@ -9,7 +9,9 @@ pub(super) const MUTED: u32 = 0xffa6b0bd;
 pub(super) const ACCENT: u32 = 0xff90b8f8;
 pub(super) const CHROME: u32 = 0xff000000;
 pub(super) const FIELD: u32 = 0xff393939;
-pub(super) const SHORTCUT: u32 = 0xff777777;
+pub(super) const SHORTCUT_TEXT: u32 = 0xffe4e4e4;
+pub(super) const SHORTCUT_BACKGROUND: u32 = FIELD;
+pub(super) const SHORTCUT_HIGHLIGHT: u32 = 0xff4b4b4b;
 pub(super) const ICON: u32 = 0xff8f9da3;
 pub(super) const FONT: &str = "Source Sans Pro, Arial, 12px";
 pub(super) const DETAIL_FONT: &str = "Source Sans Pro, Arial, 10px";
@@ -39,6 +41,27 @@ pub(super) fn drawer_bounds(content: Rect) -> (Rect, Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcut_legend_has_contrast_in_every_toolbar_state() {
+        fn luminance(rgb: u32) -> f64 {
+            [(16, 0.2126), (8, 0.7152), (0, 0.0722)]
+                .into_iter()
+                .map(|(shift, weight)| {
+                    let srgb = f64::from((rgb >> shift) & 0xff) / 255.0;
+                    weight
+                        * if srgb <= 0.04045 {
+                            srgb / 12.92
+                        } else {
+                            ((srgb + 0.055) / 1.055).powf(2.4)
+                        }
+                })
+                .sum()
+        }
+        for background in [SHORTCUT_BACKGROUND, SHORTCUT_HIGHLIGHT, CHROME] {
+            assert!((luminance(SHORTCUT_TEXT) + 0.05) / (luminance(background) + 0.05) >= 4.5);
+        }
+    }
 
     #[test]
     fn drawer_and_scrim_cover_only_content_and_share_an_edge() {

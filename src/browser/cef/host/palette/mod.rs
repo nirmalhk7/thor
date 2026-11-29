@@ -7,7 +7,7 @@ mod pin;
 
 use super::{active_browser, theme, with_host};
 use crate::dx::bookmarks::BookmarkStore;
-use crate::dx::cmd_palette::{CmdPalette, CmdPaletteMode, PaletteItem};
+use crate::dx::cmd_palette::{CmdPalette, CmdPaletteMode, PaletteItem, PaletteItemType};
 use ::cef::*;
 use actions::ChoiceDelegate;
 
@@ -45,11 +45,17 @@ struct Menu {
     scrim: OverlayController,
     search: Textfield,
     results: Panel,
-    footer: LabelButton,
+    footer: Footer,
     model: CmdPalette,
     matches: Vec<PaletteItem>,
     selected: usize,
     bookmarks_unavailable: bool,
+}
+
+struct Footer {
+    shortcuts: LabelButton,
+    selection: LabelButton,
+    warning: LabelButton,
 }
 thread_local! { static MENU: RefCell<Option<Menu>> = const { RefCell::new(None) }; }
 
@@ -105,7 +111,7 @@ fn build(mode: Mode) -> anyhow::Result<()> {
     let panel = menu_panel()?;
     let search = add_search(&panel, mode)?;
     let results = add_results(&panel, mode)?;
-    let footer = add_footer(&panel, unavailable)?;
+    let footer = add_footer(&panel)?;
     let scrim = create_scrim(&window)?;
     let Some(controller) =
         window.add_overlay_view(Some(&mut View::from(&panel)), DockingMode::CUSTOM, 1)
@@ -228,15 +234,33 @@ fn add_results(panel: &Panel, mode: Mode) -> anyhow::Result<Panel> {
     Ok(results)
 }
 
-fn add_footer(panel: &Panel, unavailable: bool) -> anyhow::Result<LabelButton> {
-    let footer = label(if unavailable {
-        "Bookmarks unavailable. Open tabs and tab history still work."
-    } else {
-        "↑ ↓ Select     Return Open     Esc Close"
-    })
-    .ok_or_else(|| anyhow::anyhow!("No menu guidance"))?;
+fn add_footer(panel: &Panel) -> anyhow::Result<Footer> {
+    fn line(panel: &Panel, text: &str) -> anyhow::Result<LabelButton> {
+        let label = label(text).ok_or_else(|| anyhow::anyhow!("No menu guidance"))?;
+        let size = Size {
+            width: 0,
+            height: 17,
+        };
+        label.set_minimum_size(Some(&size));
+        label.set_maximum_size(Some(&size));
+        panel.add_child_view(Some(&mut View::from(&label)));
+        Ok(label)
+    }
+
+    let footer = panel_create(None).ok_or_else(|| anyhow::anyhow!("No menu footer"))?;
+    footer.set_to_box_layout(Some(&BoxLayoutSettings {
+        cross_axis_alignment: AxisAlignment::STRETCH,
+        ..Default::default()
+    }));
+    let shortcuts = line(&footer, "Esc Close")?;
+    let selection = line(&footer, "")?;
+    let warning = line(&footer, "Bookmarks unavailable")?;
     panel.add_child_view(Some(&mut View::from(&footer)));
-    Ok(footer)
+    Ok(Footer {
+        shortcuts,
+        selection,
+        warning,
+    })
 }
 
 pub(super) fn create_scrim(window: &Window) -> anyhow::Result<OverlayController> {
@@ -301,7 +325,7 @@ fn refresh_sites_selecting(selected_id: Option<&str>) {
 
 fn row_metrics(mode: Mode) -> (i32, i32) {
     match mode {
-        Mode::Sites => (28, 5),
+        Mode::Sites => (41, 5),
         _ => (27, 10),
     }
 }
@@ -309,7 +333,8 @@ fn row_metrics(mode: Mode) -> (i32, i32) {
 fn render_results(menu: &mut Menu, height: i32) {
     menu.results.remove_all_child_views();
     let (row_height, row_gap) = row_metrics(menu.mode);
-    let visible = ((height - 80) / (row_height + row_gap)).max(1) as usize;
+    let reserved = if menu.bookmarks_unavailable { 110 } else { 93 };
+    let visible = ((height - reserved) / (row_height + row_gap)).max(1) as usize;
     let start = (menu.selected / visible) * visible;
     for (index, item) in menu.matches.iter().enumerate().skip(start).take(visible) {
         append_result(
@@ -388,13 +413,22 @@ fn append_result(results: &Panel, item: &PaletteItem, selected: bool, index: usi
     row.add_child_view(Some(&mut View::from(&text)));
     layout.set_flex_for_view(Some(&mut View::from(&text)), 1);
     let secondary = match item.item_type {
-        crate::dx::cmd_palette::PaletteItemType::Action => item.category.as_str(),
+        PaletteItemType::Action => item.category.as_str(),
         _ => item.path_or_url.as_str(),
     };
-    for (caption, color, font, focusable) in [
-        (item.title.as_str(), theme::TEXT, theme::FONT, 1),
-        (secondary, theme::MUTED, theme::DETAIL_FONT, 0),
-    ] {
+    let captions = [
+        (item.title.as_str(), theme::TEXT, theme::FONT, 1, 15),
+        (secondary, theme::MUTED, theme::DETAIL_FONT, 0, 12),
+        (
+            item.category.as_str(),
+            theme::ACCENT,
+            theme::DETAIL_FONT,
+            0,
+            14,
+        ),
+    ];
+    let line_count = if mode == Mode::Sites { 3 } else { 2 };
+    for (caption, color, font, focusable, height) in captions.into_iter().take(line_count) {
         let mut delegate = ChoiceDelegate::new(Some(index));
         let Some(button) =
             label_button_create(Some(&mut delegate), Some(&CefString::from(caption)))
@@ -412,14 +446,7 @@ fn append_result(results: &Panel, item: &PaletteItem, selected: bool, index: usi
             right: 0,
             ..Default::default()
         }));
-        let size = Size {
-            width: 0,
-            height: if focusable == 1 {
-                15
-            } else {
-                row_metrics(mode).0 - 15
-            },
-        };
+        let size = Size { width: 0, height };
         button.set_minimum_size(Some(&size));
         button.set_maximum_size(Some(&size));
         button.set_focusable(focusable);
@@ -433,23 +460,28 @@ fn append_result(results: &Panel, item: &PaletteItem, selected: bool, index: usi
 
 fn update_footer(menu: &Menu) {
     let count = menu.matches.len();
-    let text = if count == 0 {
-        "Esc Close".to_string()
+    let shortcuts = if count == 0 {
+        "Esc Close"
     } else {
-        let pin_hint = pin::shortcut_hint(menu);
-        format!(
-            "{} of {count}     ↑ ↓ Select     Return Open{pin_hint}     Esc Close",
-            menu.selected + 1
-        )
-    };
-    let text = if menu.bookmarks_unavailable {
-        format!("Bookmarks unavailable. {text}")
-    } else {
-        text
+        "↑ ↓ Select   ↵ Open   Esc Close"
     };
     menu.footer
-        .set_tooltip_text(Some(&CefString::from(text.as_str())));
-    menu.footer.set_text(Some(&CefString::from(text.as_str())));
+        .shortcuts
+        .set_text(Some(&CefString::from(shortcuts)));
+    if count > 0 {
+        let selection = format!(
+            "{} of {count}{}",
+            menu.selected + 1,
+            pin::shortcut_hint(menu)
+        );
+        menu.footer
+            .selection
+            .set_text(Some(&CefString::from(selection.as_str())));
+    }
+    menu.footer.selection.set_visible(i32::from(count > 0));
+    menu.footer
+        .warning
+        .set_visible(i32::from(menu.bookmarks_unavailable));
 }
 
 fn update_bounds(menu: &Menu) -> Option<i32> {

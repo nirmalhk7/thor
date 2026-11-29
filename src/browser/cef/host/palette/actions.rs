@@ -218,7 +218,9 @@ fn bookmark_current_page() {
                 Err(error) => format!("Bookmark not saved: {error}"),
             };
             menu.footer
+                .selection
                 .set_text(Some(&CefString::from(message.as_str())));
+            menu.footer.selection.set_visible(1);
         }
     });
 }
