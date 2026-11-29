@@ -103,6 +103,7 @@ pub fn asset(url: &str) -> Option<Asset> {
     let (mime, bytes): (_, &[u8]) = match url.path() {
         "/" => ("text/html", include_bytes!("home.html")),
         "/ai" => ("text/html", include_bytes!("ai.html")),
+        "/json-inspector.js" => ("text/javascript", include_bytes!("json-inspector.js")),
         "/ai.js" => ("text/javascript", include_bytes!("ai.js")),
         "/api" => ("text/html", include_bytes!("api.html")),
         "/security" => ("text/html", include_bytes!("security.html")),

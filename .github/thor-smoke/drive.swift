@@ -582,5 +582,27 @@ check("Control Center search") {
     try setSearch("", replacing: "no matching fixture", until: "Component Tree Lens")
 }
 
+check("AI request inspector") {
+    try toolbox(
+        "inspect an ai request", "Inspect an AI request", clickChoice: true,
+        accessibleChoice: "Inspect an AI request — Pasted request JSON"
+    )
+    try clickControl("Request body (JSON)", visibleText: "Request body (JSON)", offsetY: 35)
+    try replace(#"{"model":"smoke-model","prompt":"Local smoke fixture"}"#)
+    try clickControl("Inspect request", visibleText: "Inspect request", role: "AXButton")
+    _ = try matches("Summary ready", exact: true)
+    _ = try waitForControl("Copy summary", role: "AXButton")
+}
+
+check("Ethereum call inspector") {
+    let fixture = try String(contentsOfFile: "tests/fixtures/web3_balance_call.json", encoding: .utf8)
+    try toolbox("inspect an ethereum call", "Inspect an Ethereum call")
+    try clickControl("Call request (JSON)", visibleText: "Call request (JSON)", offsetY: 35)
+    try replace(fixture)
+    try clickControl("Inspect call", visibleText: "Inspect call", role: "AXButton")
+    _ = try matches("Call decoded", exact: true)
+    _ = try matches("balanceOf(address)")
+}
+
 try? key(12, .maskCommand)
 exit(failures == 0 ? 0 : 1)
