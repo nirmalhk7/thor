@@ -2,7 +2,9 @@
 const $ = id => document.getElementById(id);
 const choices = new Map();
 const drafts = new Map();
-let features = [], selected = null, selectionRevision = 0, busy = false;
+const noMatches = document.createElement("p");
+noMatches.textContent = "No features match. Try another name or domain.";
+let selected = null, selectionRevision = 0, busy = false;
 const waiting = "Another feature is running. Wait to run this one.";
 
 function query(command) {
@@ -13,7 +15,7 @@ function query(command) {
 }
 
 function syncSelection() {
-  for (const [slug, button] of choices) {
+  for (const [slug, { button }] of choices) {
     button.setAttribute("aria-pressed", String(selected?.slug === slug));
   }
   $("feature-run").disabled = busy || !selected?.enabled;
@@ -30,21 +32,40 @@ function readyStatus() {
   return busy ? waiting : "Ready";
 }
 
+function populateList(features) {
+  const fragment = document.createDocumentFragment();
+  for (const feature of features) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "feature-choice";
+    const title = document.createElement("span");
+    title.textContent = feature.name;
+    const detail = document.createElement("small");
+    detail.textContent = `${feature.category} · ${feature.enabled ? feature.status : "Disabled"}`;
+    button.append(title, detail);
+    button.addEventListener("click", () => selectFeature(feature));
+    const searchText = `${feature.name} ${feature.slug} ${feature.category}`.toLowerCase();
+    choices.set(feature.slug, { feature, button, searchText });
+    fragment.append(button);
+  }
+  fragment.append(noMatches);
+  $("features").replaceChildren(fragment);
+  renderList();
+  syncSelection();
+}
+
 function renderList() {
   const terms = $("feature-search").value.toLowerCase().trim().split(/\s+/);
-  const matches = features.filter(feature => terms.every(term => `${feature.name} ${feature.slug} ${feature.category}`.toLowerCase().includes(term)));
-  $("feature-count").textContent = `${matches.length} of ${features.length} registered features`;
-  $("features").replaceChildren();
-  choices.clear();
-  for (const feature of matches) {
-    const button = document.createElement("button"); button.type = "button"; button.className = "feature-choice";
-    const title = document.createElement("span"); title.textContent = feature.name;
-    const detail = document.createElement("small"); detail.textContent = `${feature.category} · ${feature.enabled ? feature.status : "Disabled"}`;
-    button.append(title, detail); button.addEventListener("click", () => selectFeature(feature)); $("features").append(button);
-    choices.set(feature.slug, button);
+  let matches = 0;
+  for (const { button, searchText } of choices.values()) {
+    const visible = terms.every(term => searchText.includes(term));
+    if (button.hidden === visible) button.hidden = !visible;
+    if (visible) matches += 1;
   }
-  if (!matches.length) { const empty = document.createElement("p"); empty.textContent = "No features match. Try another name or domain."; $("features").append(empty); }
-  syncSelection();
+  noMatches.hidden = matches !== 0;
+  const count = $("feature-count");
+  const label = `${matches} of ${choices.size} registered features`;
+  if (count.textContent !== label) count.textContent = label;
 }
 
 function updateExampleButton() {
@@ -141,10 +162,10 @@ $("feature-form").addEventListener("submit", async event => {
 function selectMenuFeature() {
   const slug = window.location.hash.slice(1);
   if (!slug) return;
-  const feature = features.find(feature => feature.slug === slug);
-  if (feature) {
-    selectFeature(feature);
-    choices.get(slug)?.scrollIntoView({block:"nearest"});
+  const choice = choices.get(slug);
+  if (choice) {
+    selectFeature(choice.feature);
+    choice.button.scrollIntoView({block:"nearest"});
   } else {
     selectFeature(null);
     status("Feature unavailable. Choose a registered feature.", true);
@@ -152,4 +173,4 @@ function selectMenuFeature() {
 }
 
 window.addEventListener("hashchange", selectMenuFeature);
-query({command:"feature_list"}).then(result => { if (!Array.isArray(result)) throw new Error("Invalid feature registry."); features = result; renderList(); selectMenuFeature(); }).catch(error => { $("feature-count").textContent = error.message; $("feature-count").dataset.error = "true"; });
+query({command:"feature_list"}).then(result => { if (!Array.isArray(result)) throw new Error("Invalid feature registry."); populateList(result); selectMenuFeature(); }).catch(error => { $("feature-count").textContent = error.message; $("feature-count").dataset.error = "true"; });

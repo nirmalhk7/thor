@@ -113,10 +113,23 @@ func matches(_ text: String, exact: Bool = false, timeout: TimeInterval = 10) th
     throw SmokeError("Expected '\(text)'. Visible lines: \(latest.map(\.text).joined(separator: " | "))")
 }
 
-func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-        throw SmokeError("Thor was not in the foreground for key event \(code)")
+func requireThorForeground(for action: String) throws {
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return }
+    if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" {
+        for _ in 0..<3 {
+            let visible = try capture()
+            guard try declineRunnerNetworkPrompt(visible) else { break }
+            pause(0.5)
+            _ = NSRunningApplication(processIdentifier: pid)?.activate(options: [.activateIgnoringOtherApps])
+            pause(0.3)
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return }
+        }
     }
+    throw SmokeError("Thor was not in the foreground for \(action)")
+}
+
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
+    try requireThorForeground(for: "key event \(code)")
     for down in [true, false] {
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
             throw SmokeError("Unable to create key event \(code)")
@@ -128,18 +141,20 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
 }
 
 func click(_ point: CGPoint) throws {
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
-        throw SmokeError("Thor was not in the foreground for the mouse event")
-    }
+    try requireThorForeground(for: "the mouse event")
     try postClick(point)
 }
 
 func declineRunnerNetworkPrompt(_ visible: [VisibleText]) throws -> Bool {
-    guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
-          visible.contains(where: { normalized($0.text).contains("hosted-compute-") }),
-          visible.contains(where: { normalized($0.text).contains("devices on local networks") }),
+    guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else { return false }
+    let lines = visible.map { normalized($0.text) }
+    let hostedRunner = lines.contains { $0.contains("hosted-compute-") }
+        && lines.contains { $0.contains("devices on local networks") }
+    let pythonFixture = lines.contains { $0.hasPrefix("allow ") && $0.contains("python") && $0.hasSuffix("to find devices") }
+        && lines.contains("on local networks?")
+    guard hostedRunner || pythonFixture,
           let decline = visible.first(where: {
-              normalized($0.text).replacingOccurrences(of: "’", with: "'") == "don't allow"
+              normalized($0.text).filter { !$0.isWhitespace && $0 != "'" && $0 != "’" } == "dontallow"
           }) else { return false }
     try postClick(decline.point)
     print("Declined the hosted runner's local-network permission request")
@@ -534,6 +549,37 @@ check("Website-download") {
     let saved = try saveFixture("thor-site-fixture.json")
     let result = try JSONSerialization.jsonObject(with: saved) as? [String: String]
     guard result?["message"] == "thor-local-smoke-ok" else { throw SmokeError("The downloaded site JSON was incorrect") }
+}
+
+
+check("Control Center search") {
+    func setSearch(_ text: String, replacing visibleText: String, until result: String) throws {
+        for _ in 0..<3 {
+            if let field = accessibleControl("Find a feature", role: "AXTextField")
+                ?? accessibleControl("Find a feature", role: "AXSearchField"),
+               AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue) == .success {
+                pause(0.2)
+            } else {
+                try clickText(visibleText, exact: true)
+            }
+            if text.isEmpty {
+                try key(0, .maskCommand)
+                try key(51)
+            } else {
+                try replace(text)
+            }
+            if (try? matches(result, timeout: 2)) != nil { return }
+        }
+        _ = try matches(result)
+    }
+
+    try toolbox("developer control center", "Developer Control Center")
+    _ = try matches("Component Tree Lens", exact: true)
+    try setSearch("performance-sla", replacing: "Search name, domain, or slug", until: "Performance SLA")
+    try clickText("Performance SLA", exact: true)
+    try setSearch("no matching fixture", replacing: "performance-sla", until: "No features match")
+    _ = try matches("Performance SLA", exact: true)
+    try setSearch("", replacing: "no matching fixture", until: "Component Tree Lens")
 }
 
 try? key(12, .maskCommand)
