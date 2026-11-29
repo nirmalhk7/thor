@@ -325,6 +325,43 @@ check("Find-in-Page") {
     guard accessibleControl("Find in page") == nil else { throw SmokeError("Navigation kept stale Find controls") }
 }
 
+check("New-window-link-isolation") {
+    let draft = "Fixture draft survives"
+    func checkOpener() throws {
+        _ = try matches("Fixture Alpha", exact: true)
+        let address = try waitForControl("Address — Default identity")
+        let url: String? = attribute(address, "AXValue")
+        guard url == "http://127.0.0.1:64791/alpha.html" else { throw SmokeError("Opener address changed to \(url ?? "missing")") }
+        let field = try waitForControl("Draft", role: "AXTextArea")
+        let value: String? = attribute(field, "AXValue")
+        guard value == draft else { throw SmokeError("Opener draft was lost") }
+    }
+    try navigate("alpha")
+    try clickControl("Draft", visibleText: "Draft", role: "AXTextArea")
+    try replace(draft)
+    try clickControl("Open separate fixture page", visibleText: "Open separate fixture page")
+    _ = try matches("Fixture Popup", exact: true)
+    let address = try waitForControl("Address — Default identity")
+    let popupURL: String? = attribute(address, "AXValue")
+    guard popupURL == "http://127.0.0.1:64791/popup.html" else { throw SmokeError("The new view does not own the address field") }
+    try key(40, .maskCommand)
+    _ = try waitForControl("Search sites")
+    try paste("Fixture Alpha")
+    try clickControl("Fixture Alpha — Open page", visibleText: "Fixture Alpha")
+    try checkOpener()
+    try key(40, .maskCommand)
+    _ = try waitForControl("Search sites")
+    try paste("Fixture Popup")
+    _ = try waitForControl("Fixture Popup — Open page")
+    guard accessibleControl("Fixture Popup — This tab’s history") == nil else {
+        throw SmokeError("The opener history includes the popup")
+    }
+    try key(36)
+    _ = try matches("Fixture Popup", exact: true)
+    try key(13, .maskCommand)
+    try checkOpener()
+}
+
 check("Rename-and-remove-bookmark") {
     try navigate("alpha")
     try toolbox("bookmark current page", "Bookmark current page")

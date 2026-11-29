@@ -9,9 +9,11 @@ cat > "$fixtures/alpha.html" <<'HTML'
 <h1 style="font-size:48px">Fixture Alpha</h1>
 <p>spruce needle</p><p>aspen needle</p>
 <a href="/response.json" download="thor-site-fixture.json">Download website fixture</a>
+<a href="/popup.html" target="_blank">Open separate fixture page</a>
 <label>Draft <textarea></textarea></label>
 HTML
 printf '<title>Fixture Beta</title><h1 style="font-size:48px">Fixture Beta</h1>' > "$fixtures/beta.html"
+printf '<title>Fixture Popup</title><h1 style="font-size:48px">Fixture Popup</h1>' > "$fixtures/popup.html"
 printf '{"message":"thor-local-smoke-ok"}\n' > "$fixtures/response.json"
 python3 -m http.server 64791 --bind 127.0.0.1 --directory "$fixtures" > "$report/fixture.log" 2>&1 &
 server_pid=$!

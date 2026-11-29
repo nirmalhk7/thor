@@ -120,6 +120,24 @@ impl BrowserSession {
     }
 
     fn open_tab_at(&mut self, identity: u64, now: Instant) -> Result<u64, SessionError> {
+        let id = self.insert_tab(identity, None)?;
+        self.activate_at(id, now)?;
+        Ok(id)
+    }
+
+    #[cfg(any(test, feature = "cef-runtime"))]
+    pub(crate) fn open_popup(&mut self, opener: u64) -> Result<u64, SessionError> {
+        let identity = self.tab_identity(opener)?;
+        let id = self.insert_tab(identity, Some(Instant::now() + BACKGROUND_TIMEOUT))?;
+        self.recent.push_back(id);
+        Ok(id)
+    }
+
+    fn insert_tab(
+        &mut self,
+        identity: u64,
+        expires_at: Option<Instant>,
+    ) -> Result<u64, SessionError> {
         self.identity(identity)?;
         let id = self.next_tab;
         self.next_tab = id.checked_add(1).ok_or(SessionError::IdExhausted)?;
@@ -129,12 +147,11 @@ impl BrowserSession {
                 identity,
                 generation: 1,
                 history: VecDeque::new(),
-                expires_at: None,
+                expires_at,
                 pinned: false,
                 protected_frames: HashSet::new(),
             },
         );
-        self.activate_at(id, now)?;
         Ok(id)
     }
 
@@ -351,6 +368,40 @@ impl BrowserSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn popup_has_its_own_history_and_keeps_its_openers_identity() {
+        let mut session = BrowserSession::default();
+        let identity = session.add_identity("Private fixture", true).unwrap();
+        let opener = session.open_tab(identity).unwrap();
+        session
+            .record_navigation(opener, "http://localhost/home", "Home")
+            .unwrap();
+        let original_target = session.target(opener).unwrap();
+        session.set_frame_protection(opener, "draft", true);
+
+        let popup = session.open_popup(opener).unwrap();
+        assert_eq!(session.active_tab(), Some(opener));
+        assert_eq!(session.tab_identity(popup), Ok(identity));
+        assert_eq!(session.sites_summaries().len(), 2);
+        session
+            .record_navigation(popup, "http://localhost/details", "Details")
+            .unwrap();
+        session.activate(popup).unwrap();
+
+        assert_eq!(session.target(opener), Ok(original_target));
+        assert_eq!(
+            session.history(opener).unwrap().back().unwrap().url,
+            "http://localhost/home"
+        );
+        assert_eq!(
+            session.history(popup).unwrap().back().unwrap().url,
+            "http://localhost/details"
+        );
+        assert_eq!(session.close_tab(popup).unwrap(), None);
+        assert_eq!(session.active_tab(), Some(opener));
+        assert_eq!(session.target(opener), Ok(original_target));
+    }
 
     #[test]
     fn background_page_expires_at_thirty_minutes_and_is_removed_only_on_close() {

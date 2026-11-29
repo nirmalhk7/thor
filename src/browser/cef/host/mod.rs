@@ -14,6 +14,7 @@ mod expiry;
 mod find;
 mod page_activity;
 mod palette;
+mod popups;
 mod theme;
 mod workspace;
 
@@ -34,6 +35,7 @@ struct Host {
     browser_state_bridge: Option<crate::mcp::server::BrowserStateBridge>,
     contexts: HashMap<u64, RequestContext>,
     views: HashMap<u64, BrowserView>,
+    popups: HashMap<(u64, i32), popups::PendingPopup>,
     closing: bool,
     expiry_task_deadline: Option<std::time::Instant>,
     snapshots:
@@ -59,6 +61,7 @@ pub(super) fn prepare(cache_root: PathBuf) {
             browser_state_bridge: None,
             contexts: HashMap::new(),
             views: HashMap::new(),
+            popups: HashMap::new(),
             closing: false,
             expiry_task_deadline: None,
             snapshots: None,
@@ -588,6 +591,14 @@ wrap_browser_view_delegate! {
                 devtools::attach(self.id, browser);
             }
         }
+        fn delegate_for_popup_browser_view(&self, _view: Option<&mut BrowserView>, _settings: Option<&BrowserSettings>, client: Option<&mut Client>, is_devtools: i32) -> Option<BrowserViewDelegate> {
+            if is_devtools == 1 { return None; }
+            popups::delegate(self.id, client)
+        }
+        fn on_popup_browser_view_created(&self, _view: Option<&mut BrowserView>, popup_view: Option<&mut BrowserView>, is_devtools: i32) -> i32 {
+            if is_devtools == 1 { return 0; }
+            popups::attach(self.id, popup_view)
+        }
     }
 }
 
@@ -614,6 +625,13 @@ wrap_client! {
 wrap_life_span_handler! {
     struct TabLifetime { id: u64 }
     impl LifeSpanHandler {
+        fn on_before_popup(&self, source: Option<&mut Browser>, _frame: Option<&mut Frame>, popup_id: i32, _target_url: Option<&CefString>, _target_frame_name: Option<&CefString>, disposition: WindowOpenDisposition, _user_gesture: i32, _features: Option<&PopupFeatures>, _window_info: Option<&mut WindowInfo>, client: Option<&mut Option<Client>>, _settings: Option<&mut BrowserSettings>, _extra_info: Option<&mut Option<DictionaryValue>>, _no_javascript_access: Option<&mut i32>) -> i32 {
+            if source.is_none_or(|source| browser(self.id).is_none_or(|browser| browser.identifier() != source.identifier())) { return 1; }
+            popups::reserve(self.id, popup_id, disposition, client)
+        }
+        fn on_before_popup_aborted(&self, _browser: Option<&mut Browser>, popup_id: i32) {
+            popups::aborted(self.id, popup_id);
+        }
         fn do_close(&self, _browser: Option<&mut Browser>) -> i32 {
             // A tab owns a BrowserView, not the top-level window. Tear down that
             // view once CEF has accepted the close; OnBeforeClose owns cleanup.
@@ -626,6 +644,7 @@ wrap_life_span_handler! {
         }
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             find::page_changed(self.id, browser.as_deref());
+            popups::page_closed(self.id);
             if let Some(router) = with_host(|host| host.tools.clone()).flatten() { router.on_before_close(browser.cloned()); }
             devtools::close(self.id);
             let removed = with_host(|host| {
