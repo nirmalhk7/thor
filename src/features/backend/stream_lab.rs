@@ -1,8 +1,9 @@
+use super::super::loopback::read_http_head;
+use super::Write;
 use super::{
     Arc, AtomicBool, BTreeMap, BackendEngine, Duration, Mutex, Ordering, SseWsLabReport,
     StreamLabEvent, TcpListener,
 };
-use super::{Read, Write};
 
 impl BackendEngine {
     pub fn sse_ws_server_lab(&self, events: &[StreamLabEvent]) -> SseWsLabReport {
@@ -76,9 +77,9 @@ fn sse_lab_loop(
         match listener.accept() {
             Ok((mut stream, _addr)) => {
                 let _ = stream.set_nonblocking(false);
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-                let mut buf = [0u8; 4096];
-                let _ = stream.read(&mut buf);
+                if read_http_head(&mut stream).is_none() {
+                    continue;
+                }
                 let snapshot = events.lock().clone();
                 let mut body = String::from("retry: 1000\n\n");
                 for e in &snapshot {

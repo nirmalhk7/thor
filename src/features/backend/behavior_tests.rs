@@ -140,7 +140,25 @@ fn sse_restart_replaces_events_and_resets_delivery_count() {
         timestamp_ms: 1,
     }];
     let port = engine.start_sse_ws_server_lab(0, events, None).unwrap();
-    assert!(get(port, "/events").ends_with("retry: 1000\n\nevent: update\ndata: 雪\n\n"));
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    stream
+        .write_all(b"GET /events HTTP/1.1\r\nHost: localhost\r\n")
+        .unwrap();
+    let early_response = stream.read(&mut [0]);
+    assert!(matches!(
+        early_response.unwrap_err().kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    ));
+    stream.write_all(b"Connection: close\r\n\r\n").unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert!(response.ends_with("retry: 1000\n\nevent: update\ndata: 雪\n\n"));
     assert_eq!(engine.sse_ws_server_lab(&[]).live_event_count, 1);
     assert!(engine
         .start_sse_ws_server_lab(0, vec![], Some("https://example.com"))
