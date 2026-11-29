@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::api::{CancellationToken, HttpService, RequestSpec, Variables};
 use crate::projects::{DocumentId, ProjectId, ProjectStore};
@@ -48,6 +48,8 @@ pub enum WorkbenchCommand {
         project: ProjectId,
         title: String,
         request: RequestSpec,
+        #[serde(default)]
+        checks: Map<String, Value>,
         #[serde(default)]
         id: Option<DocumentId>,
         #[serde(default)]

@@ -40,7 +40,16 @@ class ApiWorkbenchUiTests(unittest.TestCase):
             window.cefQuery = ({request, onSuccess, onFailure}) => {
                 const command = JSON.parse(request);
                 if (command.command === "project_list") onSuccess(JSON.stringify([{id:"p1", name:"Fixture"}]));
-                else if (command.command === "request_list") onSuccess("[]");
+                else if (command.command === "request_list") {
+                    const saved = JSON.parse(localStorage.getItem("fixture-request"));
+                    onSuccess(JSON.stringify(saved ? [saved] : []));
+                } else if (command.command === "request_save") {
+                    const saved = {...command, id:"r1", revision:1, request:{
+                        ...command.request, headers:command.request.headers ?? [], query:command.request.query ?? []
+                    }};
+                    localStorage.setItem("fixture-request", JSON.stringify(saved));
+                    onSuccess(JSON.stringify(saved));
+                } else if (command.command === "request_open") onSuccess(localStorage.getItem("fixture-request"));
                 else if (command.command === "api_send") window.transfers.push({command, onSuccess, onFailure});
                 return window.transfers.length;
             };
@@ -106,3 +115,21 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         checks.fill('{"status":404}')
         self.page.evaluate("window.respond(0)")
         self.expect(self.page.locator("#check-results")).to_have_text("PASS · HTTP status is 200")
+
+    def test_saved_checks_reopen_and_run_with_their_request(self):
+        self.page.get_by_label("Request URL").fill("http://localhost/fixture")
+        self.page.get_by_label("Request name").fill("Fixture request")
+        self.page.get_by_role("tab", name="Checks").click()
+        checks = self.page.get_by_label("Response checks (JSON)")
+        checks.fill('{"status":200,"json":{"ok":true}}')
+        self.page.get_by_role("button", name="Save request").click()
+        self.expect(self.page.locator("#save-status")).to_have_text("Saved to project")
+        self.page.reload()
+        self.page.get_by_role("button", name="Fixture request").click()
+        self.page.get_by_role("tab", name="Checks").click()
+        self.expect(checks).to_have_value('{\n  "status": 200,\n  "json": {\n    "ok": true\n  }\n}')
+        self.page.locator("#send").click()
+        self.page.evaluate("""window.respond(0, '{"ok":true}')""")
+        self.expect(self.page.locator("#message")).to_have_text("2/2 response checks passed.")
+        self.page.get_by_role("button", name="New request").click()
+        self.expect(checks).to_have_value("{}")

@@ -147,6 +147,7 @@ async function openRequest(id) {
   if (revision !== state.revision) return;
   state.document = item; state.auth = item.request.auth;
   $("method").value = item.request.method; $("url").value = item.request.url; $("request-title").value = item.title;
+  $("response-checks").value = JSON.stringify(item.checks ?? {}, null, 2);
   $("headers").value = item.request.headers.map(header => `${header.name}: ${header.value}`).join("\n");
   $("params").value = item.request.query.map(entry => `${entry.name}=${entry.value}`).join("\n");
   const body = item.request.body;
@@ -175,7 +176,11 @@ $("save").addEventListener("click", async () => {
   try {
     if (!$("project").value) throw new Error("Create or select a project first");
     if (!$("request-title").value.trim()) throw new Error("Name this request before saving");
-    const command = { command: "request_save", project: $("project").value, title: $("request-title").value, request: await requestSpec(revision) };
+    let checks;
+    try { checks = JSON.parse($("response-checks").value); }
+    catch { throw new Error("Enter valid JSON in Response checks before saving."); }
+    if (!checks || typeof checks !== "object" || Array.isArray(checks)) throw new Error("Response checks must be a JSON object.");
+    const command = { command: "request_save", project: $("project").value, title: $("request-title").value, checks, request: await requestSpec(revision) };
     if (revision !== state.revision) return;
     if (state.document) { command.id = state.document.id; command.revision = state.document.revision; }
     const result = await call(command);

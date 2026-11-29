@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::api::{RequestBody, RequestSpec};
 use crate::projects::{DocumentKind, ProjectStore};
@@ -23,19 +23,28 @@ pub(super) fn execute(store: &ProjectStore, command: WorkbenchCommand) -> Result
             }
             let request: RequestSpec = serde_json::from_value(document.payload["request"].clone())
                 .map_err(|_| "Invalid saved request".to_string())?;
+            let checks = match document.payload.get("checks") {
+                Some(value) => value
+                    .as_object()
+                    .ok_or("Invalid saved response checks")?
+                    .clone(),
+                None => Map::new(),
+            };
             Ok(
-                json!({"id":document.id,"revision":document.revision,"project":document.project_id,"title":document.title,"request":request}),
+                json!({"id":document.id,"revision":document.revision,"project":document.project_id,"title":document.title,"request":request,"checks":checks}),
             )
         }
         WorkbenchCommand::RequestSave {
             project,
             title,
             request,
+            checks,
             id,
             revision,
         } => {
             safe_to_save(&request)?;
-            let payload = json!({"version":1,"request":request});
+            validate_checks(&checks)?;
+            let payload = json!({"version":1,"request":request,"checks":checks});
             let document = match (id, revision) {
                 (None, None) => {
                     store.create_document(&project, DocumentKind::Request, &title, payload)
@@ -54,6 +63,42 @@ pub(super) fn execute(store: &ProjectStore, command: WorkbenchCommand) -> Result
         }
         _ => Err("Unsupported project operation".into()),
     }
+}
+
+fn validate_checks(checks: &Map<String, Value>) -> Result<(), String> {
+    for (name, value) in checks {
+        match name.as_str() {
+            "status" => {
+                if !value.is_i64() && !value.is_u64() {
+                    return Err("Expected status must be an integer.".into());
+                }
+            }
+            "headers" => {
+                let headers = value
+                    .as_object()
+                    .ok_or("Expected headers must be a JSON object of strings.")?;
+                for (name, value) in headers {
+                    let value = value
+                        .as_str()
+                        .ok_or("Expected headers must be a JSON object of strings.")?;
+                    if secret_value(name, value) {
+                        return Err(
+                            "Remove literal credentials from response checks before saving.".into(),
+                        );
+                    }
+                }
+            }
+            "json" => {
+                if json_has_secret(value) {
+                    return Err(
+                        "Remove literal credentials from response checks before saving.".into(),
+                    );
+                }
+            }
+            _ => return Err("Checks may contain only status, headers, and json.".into()),
+        }
+    }
+    Ok(())
 }
 
 fn message(error: impl std::fmt::Display) -> String {

@@ -183,7 +183,19 @@ async fn saved_api_requests_reopen_from_the_real_project_database() {
         .await
         .unwrap();
     let request = json!({"method":"POST", "url":"http://localhost:9000/api", "body":{"type":"json", "value":{"name":"Thor"}}});
-    let saved = workbench.execute(serde_json::from_value(json!({"command":"request_save", "project":project["id"], "title":"Create item", "request":request})).unwrap()).await.unwrap();
+    let project_id = serde_json::from_value(project["id"].clone()).unwrap();
+    let legacy = store
+        .create_document(
+            &project_id,
+            thor::projects::DocumentKind::Request,
+            "Before checks",
+            json!({"version": 1, "request": request}),
+        )
+        .unwrap();
+    let checks = json!({"status": 200, "json": {"ok": true}});
+    let saved = workbench.execute(serde_json::from_value(json!({
+        "command":"request_save", "project":project["id"], "title":"Create item", "request":request, "checks":checks,
+    })).unwrap()).await.unwrap();
     drop(store);
     let reopened = ProjectStore::open(&path).unwrap();
     let workbench = Workbench::new(&service, &reopened);
@@ -195,6 +207,12 @@ async fn saved_api_requests_reopen_from_the_real_project_database() {
         .unwrap();
     assert_eq!(opened["title"], "Create item");
     assert_eq!(opened["request"]["body"]["value"]["name"], "Thor");
+    assert_eq!(opened["checks"], checks);
+    let old = workbench
+        .execute(WorkbenchCommand::RequestOpen { id: legacy.id })
+        .await
+        .unwrap();
+    assert_eq!(old["checks"], json!({}));
     reopened
         .delete_project(&serde_json::from_value(project["id"].clone()).unwrap())
         .unwrap();
