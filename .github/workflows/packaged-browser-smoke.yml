@@ -31,16 +31,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           cache-on-failure: true
-      - name: Test hosted workbench in Chromium
-        if: github.event_name == 'pull_request'
-        run: |
-          python3 -m venv "$RUNNER_TEMP/thor-playwright"
-          python="$RUNNER_TEMP/thor-playwright/bin/python"
-          "$python" -m pip install 'playwright==1.62.0'
-          "$python" -m playwright install chromium --no-shell
-          THOR_TEST_CHROMIUM=$("$python" -c $'from playwright.sync_api import sync_playwright\nwith sync_playwright() as browser: print(browser.chromium.executable_path)')
-          export THOR_TEST_CHROMIUM
-          "$python" -m unittest discover -s tests -p '*_ui.py' -v
       - name: Compile native UI driver
         run: swiftc .github/thor-smoke/drive.swift -o "$RUNNER_TEMP/thor-ui-driver"
       - name: Stage and sign Thor.app
@@ -67,3 +57,21 @@ jobs:
           name: thor-packaged-browser-smoke
           path: ${{ runner.temp }}/thor-smoke-report
           if-no-files-found: ignore
+  hosted-workbench:
+    name: Hosted workbench (Chromium)
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test hosted workbench in Chromium
+        run: |
+          python3 -m venv "$RUNNER_TEMP/thor-playwright"
+          python="$RUNNER_TEMP/thor-playwright/bin/python"
+          "$python" -m pip install 'playwright==1.62.0'
+          "$python" -m playwright install chromium --no-shell
+          THOR_TEST_CHROMIUM=$("$python" -c $'from playwright.sync_api import sync_playwright\nwith sync_playwright() as browser: print(browser.chromium.executable_path)')
+          export THOR_TEST_CHROMIUM
+          "$python" -m unittest discover -s tests -p '*_ui.py' -v

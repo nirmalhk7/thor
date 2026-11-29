@@ -135,9 +135,13 @@ func click(_ point: CGPoint) throws {
 }
 
 func declineRunnerNetworkPrompt(_ visible: [VisibleText]) throws -> Bool {
-    guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true",
-          visible.contains(where: { normalized($0.text).contains("hosted-compute-") }),
-          visible.contains(where: { normalized($0.text).contains("devices on local networks") }),
+    guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else { return false }
+    let lines = visible.map { normalized($0.text) }
+    let hostedRunner = lines.contains { $0.contains("hosted-compute-") }
+        && lines.contains { $0.contains("devices on local networks") }
+    let pythonFixture = lines.contains { $0.hasPrefix("allow ") && $0.contains("python") && $0.hasSuffix("to find devices") }
+        && lines.contains("on local networks?")
+    guard hostedRunner || pythonFixture,
           let decline = visible.first(where: {
               normalized($0.text).replacingOccurrences(of: "’", with: "'") == "don't allow"
           }) else { return false }
