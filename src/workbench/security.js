@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let activeTool = "headers";
+let revision = 0;
 const tools = {
   headers: { title: "Security headers", description: "Review response headers for missing browser protections and configuration issues.", label: "Response headers", placeholder: "Paste response headers, one Name: value per line.", action: "Analyze headers", slug: "header-analyzer" },
   jwt: { title: "JWT inspector", description: "Decode a token and inspect its claims and expiry. Decoding does not verify its signature.", label: "JSON Web Token", placeholder: "Paste a JWT to inspect locally.", action: "Inspect token", slug: "jwt-deep" },
@@ -8,17 +9,28 @@ const tools = {
 };
 function selectTool(name) {
   activeTool = name;
+  revision += 1;
   const tool = tools[name];
   $("tool-title").textContent = tool.title; $("tool-description").textContent = tool.description;
   $("input-label").textContent = tool.label; $("analysis-input").placeholder = tool.placeholder;
   $("analysis-input").value = ""; $("comparison-input").value = ""; $("result").textContent = "";
   $("analyze").textContent = tool.action; $("status").textContent = "Ready"; $("status").dataset.error = "false";
+  $("analyze").disabled = false;
   $("second-input").hidden = name !== "diff"; $("comparison-input").required = name === "diff";
   $("analyzer").setAttribute("aria-labelledby", `tool-${name}`);
   for (const button of document.querySelectorAll("[data-tool]")) {
     const active = button.dataset.tool === name;
     button.setAttribute("aria-selected", String(active)); button.tabIndex = active ? 0 : -1;
   }
+}
+for (const id of ["analysis-input", "comparison-input"]) {
+  $(id).addEventListener("input", () => {
+    revision += 1;
+    $("result").textContent = "";
+    $("status").textContent = "Ready";
+    $("status").dataset.error = "false";
+    $("analyze").disabled = false;
+  });
 }
 for (const button of document.querySelectorAll("[data-tool]")) {
   button.addEventListener("click", () => selectTool(button.dataset.tool));
@@ -35,6 +47,7 @@ for (const button of document.querySelectorAll("[data-tool]")) {
 }
 $("analysis-form").addEventListener("submit", async event => {
   event.preventDefault();
+  const submitted = ++revision;
   const tool = tools[activeTool];
   $("analyze").disabled = true; $("status").dataset.error = "false"; $("status").textContent = "Analyzing…";
   try {
@@ -54,9 +67,14 @@ $("analysis-form").addEventListener("submit", async event => {
     }
     if (typeof window.cefQuery !== "function") throw new Error("Open this analyzer in Thor to connect to its Rust engine.");
     const result = await new Promise((resolve, reject) => window.cefQuery({request: JSON.stringify({ command: "security_analyze", slug: tool.slug, payload }), onSuccess: value => { try { resolve(JSON.parse(value)); } catch { reject(new Error("Invalid analyzer response.")); } }, onFailure: (_code, error) => reject(new Error(error))}));
+    if (submitted !== revision) return;
     $("result").textContent = JSON.stringify(result.result, null, 2); $("status").textContent = "Analysis complete";
-  } catch (error) { $("status").textContent = error.message; $("status").dataset.error = "true"; $("result").textContent = ""; }
-  finally { $("analyze").disabled = false; }
+  } catch (error) {
+    if (submitted !== revision) return;
+    $("status").textContent = error.message; $("status").dataset.error = "true"; $("result").textContent = "";
+  } finally {
+    if (submitted === revision) $("analyze").disabled = false;
+  }
 });
 
 function selectMenuTool() {
