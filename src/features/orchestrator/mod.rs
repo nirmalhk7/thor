@@ -118,6 +118,10 @@ fn req<T: DeserializeOwned>(p: &Value, key: &str) -> Result<T, String> {
     serde_json::from_value(v.clone()).map_err(|e| format!("invalid param '{key}': {e}"))
 }
 
+fn checked_opt<T: DeserializeOwned>(p: &Value, key: &str) -> Result<Option<T>, String> {
+    p.get(key).map(|_| req(p, key)).transpose()
+}
+
 /// Required, typed `Vec` param. Separate from [`req`] so the element type can be
 /// inferred through the `&Vec<T>` → `&[T]` coercion at slice-taking call sites.
 fn reqv<T: DeserializeOwned>(p: &Value, key: &str) -> Result<Vec<T>, String> {

@@ -1,5 +1,7 @@
 use super::ai;
-use super::{ok, opt, opt_str, reqv, stream_chunks_from_tamper, AppState, FeatureEngine, Value};
+use super::{
+    checked_opt, ok, opt_str, req, reqv, stream_chunks_from_tamper, AppState, FeatureEngine, Value,
+};
 
 pub(in crate::features) fn cache_hit_ledger(f: &FeatureEngine, p: &Value) -> Result<Value, String> {
     if let Some(usage) = p.get("usage").cloned() {
@@ -23,38 +25,47 @@ pub(in crate::features) fn streaming_slo_gates(
     f: &FeatureEngine,
     p: &Value,
 ) -> Result<Value, String> {
-    if let Some(wf) = opt::<ai::StreamWaterfall>(p, "waterfall") {
-        ok(f.ai().streaming_slo_gates_from_waterfall(
-            &wf,
-            opt(p, "ttft_budget_ms").unwrap_or(500),
-            opt(p, "min_tokens_per_sec").unwrap_or(20.0),
-            opt(p, "max_gap_budget_ms").unwrap_or(200),
-        ))
-    } else if opt::<bool>(p, "from_tamper").unwrap_or(false)
-        || opt::<bool>(p, "from_active_tab").unwrap_or(false)
-    {
+    let from_tamper = checked_opt::<bool>(p, "from_tamper")?.unwrap_or(false);
+    let from_active_tab = checked_opt::<bool>(p, "from_active_tab")?.unwrap_or(false);
+    let waterfall = if let Some(waterfall) = checked_opt::<ai::StreamWaterfall>(p, "waterfall")? {
+        Some(waterfall)
+    } else if from_tamper || from_active_tab {
         let chunks = stream_chunks_from_tamper(AppState::global().tamper().get_history());
-        let wf = f.ai().streaming_waterfall(&chunks);
-        ok(f.ai().streaming_slo_gates_from_waterfall(
-            &wf,
-            opt(p, "ttft_budget_ms").unwrap_or(500),
-            opt(p, "min_tokens_per_sec").unwrap_or(20.0),
-            opt(p, "max_gap_budget_ms").unwrap_or(200),
-        ))
-    } else if let Some(input) = opt::<ai::StreamingSloInput>(p, "input") {
-        ok(f.ai().streaming_slo_gates(&input))
+        Some(f.ai().streaming_waterfall(&chunks))
     } else {
-        // Flat demo payload: ttft_ms / tokens_per_sec
-        let input = ai::StreamingSloInput {
-            ttft_ms: opt(p, "ttft_ms").unwrap_or(120),
-            tokens_per_sec: opt(p, "tokens_per_sec").unwrap_or(40.0),
-            max_gap_ms: opt(p, "max_gap_ms").unwrap_or(50),
-            ttft_budget_ms: opt(p, "ttft_budget_ms").unwrap_or(500),
-            min_tokens_per_sec: opt(p, "min_tokens_per_sec").unwrap_or(20.0),
-            max_gap_budget_ms: opt(p, "max_gap_budget_ms").unwrap_or(200),
-        };
-        ok(f.ai().streaming_slo_gates(&input))
+        None
+    };
+    let ttft_budget_ms = checked_opt(p, "ttft_budget_ms")?.unwrap_or(500);
+    let min_tokens_per_sec = checked_opt(p, "min_tokens_per_sec")?.unwrap_or(20.0);
+    let max_gap_budget_ms = checked_opt(p, "max_gap_budget_ms")?.unwrap_or(200);
+    let input = if let Some(waterfall) = waterfall {
+        if waterfall.total_tokens == 0 {
+            return Err("Insufficient streaming evidence: the waterfall has no tokens.".into());
+        }
+        ai::StreamingSloInput {
+            ttft_ms: waterfall.ttft_ms,
+            tokens_per_sec: waterfall.tokens_per_sec,
+            max_gap_ms: waterfall.max_gap_ms,
+            ttft_budget_ms,
+            min_tokens_per_sec,
+            max_gap_budget_ms,
+        }
+    } else if let Some(input) = checked_opt::<ai::StreamingSloInput>(p, "input")? {
+        input
+    } else {
+        ai::StreamingSloInput {
+            ttft_ms: req(p, "ttft_ms")?,
+            tokens_per_sec: req(p, "tokens_per_sec")?,
+            max_gap_ms: req(p, "max_gap_ms")?,
+            ttft_budget_ms,
+            min_tokens_per_sec,
+            max_gap_budget_ms,
+        }
+    };
+    if input.tokens_per_sec < 0.0 || input.min_tokens_per_sec < 0.0 {
+        return Err("tokens_per_sec and min_tokens_per_sec must be non-negative.".into());
     }
+    ok(f.ai().streaming_slo_gates(&input))
 }
 
 pub(in crate::features) fn router_decision_trace(

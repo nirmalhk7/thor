@@ -1,16 +1,11 @@
 use super::perf_features;
-use super::{json, ok, opt, req, reqv, FeatureEngine, Value};
+use super::{checked_opt, json, ok, opt, req, reqv, FeatureEngine, Value};
+use crate::load::{BrowserMetrics, LoadMetrics, PerformanceBudgets};
 
 pub(in crate::features) fn perf_budgets(f: &FeatureEngine, p: &Value) -> Result<Value, String> {
-    let budgets: crate::load::PerformanceBudgets =
-        if let Some(b) = opt::<crate::load::PerformanceBudgets>(p, "budgets") {
-            b
-        } else {
-            crate::load::PerformanceBudgets::core_web_vitals()
-        };
-    let vitals: Option<crate::load::BrowserMetrics> = if opt::<bool>(p, "from_active_tab")
-        .unwrap_or(false)
-    {
+    let mut budgets = checked_opt::<PerformanceBudgets>(p, "budgets")?
+        .unwrap_or_else(PerformanceBudgets::core_web_vitals);
+    let vitals = if checked_opt::<bool>(p, "from_active_tab")?.unwrap_or(false) {
         let _ = f.evaluate_on_active(
             crate::features::cdp_bridge::CdpBridge::web_vitals_injection_script(),
         );
@@ -18,17 +13,52 @@ pub(in crate::features) fn perf_budgets(f: &FeatureEngine, p: &Value) -> Result<
                             "(function(){ return (typeof window.__thorCollectWebVitals==='function') ? window.__thorCollectWebVitals() : '{}'; })()",
                         )?;
         crate::features::cdp_bridge::CdpBridge::parse_web_vitals(&raw)
+    } else if let Some(evidence) = p.get("vitals") {
+        Some(supplied_vitals(evidence, &mut budgets)?)
     } else {
-        opt(p, "vitals")
+        None
     };
-    let load: Option<crate::load::LoadMetrics> = opt(p, "load");
-    let resources: Option<perf_features::ResourceBudgetInputs> = opt(p, "resources");
-    ok(f.perf().check_budgets_with_resources(
+    let load = checked_opt::<LoadMetrics>(p, "load")?.filter(|metrics| metrics.total_requests > 0);
+    let resources: Option<perf_features::ResourceBudgetInputs> = checked_opt(p, "resources")?;
+    let report = f.perf().check_budgets_with_resources(
         &budgets,
         vitals.as_ref(),
         load.as_ref(),
         resources.as_ref(),
-    ))
+    );
+    if report.checked == 0 {
+        return Err("Insufficient performance evidence: supply measurements with applicable budget thresholds.".into());
+    }
+    ok(report)
+}
+
+fn supplied_vitals(
+    evidence: &Value,
+    budgets: &mut PerformanceBudgets,
+) -> Result<BrowserMetrics, String> {
+    if !evidence.is_object() {
+        return Err("vitals must be a JSON object of browser measurements.".into());
+    }
+    let mut metrics = BrowserMetrics {
+        synthetic: checked_opt(evidence, "synthetic")
+            .map_err(|error| format!("vitals: {error}"))?
+            .unwrap_or(false),
+        ..BrowserMetrics::default()
+    };
+    for (name, actual, threshold) in [
+        ("lcp_ms", &mut metrics.lcp_ms, &mut budgets.max_lcp_ms),
+        ("inp_ms", &mut metrics.inp_ms, &mut budgets.max_inp_ms),
+        ("cls", &mut metrics.cls, &mut budgets.max_cls),
+        ("tbt_ms", &mut metrics.tbt_ms, &mut budgets.max_tbt_ms),
+        ("ttfb_ms", &mut metrics.ttfb_ms, &mut budgets.max_ttfb_ms),
+    ] {
+        match checked_opt(evidence, name).map_err(|error| format!("vitals: {error}"))? {
+            Some(value) if value >= 0.0 => *actual = value,
+            Some(_) => return Err(format!("vitals.{name} must be non-negative.")),
+            None => *threshold = None,
+        }
+    }
+    Ok(metrics)
 }
 
 pub(in crate::features) fn rum_lab(f: &FeatureEngine, p: &Value) -> Result<Value, String> {
