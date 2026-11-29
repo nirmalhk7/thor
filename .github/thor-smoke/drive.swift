@@ -151,6 +151,11 @@ func postClick(_ point: CGPoint) throws {
         guard let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left) else {
             throw SmokeError("Unable to create mouse event")
         }
+        let modifiers = event.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate])
+        if kind == .leftMouseDown && !modifiers.isEmpty {
+            print("Cleared inherited mouse modifiers \(modifiers.rawValue)")
+        }
+        event.flags = []
         event.post(tap: .cghidEventTap)
         pause(0.08)
     }

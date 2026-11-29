@@ -22,7 +22,7 @@ python3 -m http.server 64791 --bind 127.0.0.1 --directory "$fixtures" > "$report
 server_pid=$!
 app="$PWD/dist/cef/Thor.app"
 export THOR_DATA_DIR="$RUNNER_TEMP/thor-smoke-profile"
-"$app/Contents/MacOS/Thor" --use-mock-keychain --force-renderer-accessibility > "$report/thor.log" 2>&1 &
+THOR_LOG=debug "$app/Contents/MacOS/Thor" --use-mock-keychain --force-renderer-accessibility > "$report/thor.log" 2>&1 &
 app_pid=$!
 cleanup() {
   local status=$?

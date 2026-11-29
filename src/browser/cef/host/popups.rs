@@ -25,6 +25,10 @@ pub(super) fn open_disposition(
         .filter(|url| matches!(url.scheme(), "http" | "https"));
     let Some(url) = url else { return 0 };
     let Some(browser) = browser else { return 0 };
+    crate::thor_debug!(
+        "thor::cef",
+        "New-page navigation from {opener} with disposition {disposition:?}"
+    );
     let mut task = OpenLink::new(
         opener,
         browser.identifier(),
@@ -84,6 +88,10 @@ pub(super) fn reserve(
         let Ok(page) = host.session.open_popup(opener) else {
             return false;
         };
+        crate::thor_debug!(
+            "thor::cef",
+            "Reserved popup page {page} from {opener} with disposition {disposition:?}"
+        );
         let replacement = TabClient::new(page);
         host.popups.insert(
             (opener, popup_id),
@@ -132,6 +140,7 @@ pub(super) fn attach(opener: u64, view: Option<&mut BrowserView>) -> i32 {
     })
     .flatten();
     let Some((page, foreground, content)) = attached else {
+        crate::thor_debug!("thor::cef", "Could not attach popup from page {opener}");
         if let Some(browser) = browser {
             browser.close_browser(1);
         }
@@ -139,6 +148,10 @@ pub(super) fn attach(opener: u64, view: Option<&mut BrowserView>) -> i32 {
     };
     // Attach the original CEF popup so opener policy and the original request
     // are preserved. The assigned client owns this page's callbacks.
+    crate::thor_debug!(
+        "thor::cef",
+        "Attached popup page {page} from {opener}, foreground={foreground}"
+    );
     view.set_visible(i32::from(foreground));
     content.add_child_view(Some(&mut View::from(&*view)));
     if foreground {
