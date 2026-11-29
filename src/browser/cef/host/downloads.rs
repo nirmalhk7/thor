@@ -97,6 +97,11 @@ wrap_run_file_dialog_callback! {
 wrap_download_handler! {
     pub(super) struct SiteDownloads;
     impl DownloadHandler {
+        fn can_download(&self, _browser: Option<&mut Browser>, url: Option<&CefString>, _method: Option<&CefString>) -> i32 {
+            i32::from(url.and_then(|url| reqwest::Url::parse(&url.to_string()).ok()).is_some_and(|url| {
+                matches!(url.scheme(), "http" | "https" | "blob" | "data")
+            }))
+        }
         fn on_before_download(
             &self,
             _browser: Option<&mut Browser>,
