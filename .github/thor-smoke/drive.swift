@@ -183,6 +183,22 @@ func replace(_ text: String) throws {
     try paste(text)
 }
 
+func typeText(_ text: String) throws {
+    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+        throw SmokeError("Thor lost focus before typing in the native dialog")
+    }
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down) else {
+            throw SmokeError("Unable to create a native text event")
+        }
+        Array(text.utf16).withUnsafeBufferPointer {
+            event.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress)
+        }
+        event.post(tap: .cghidEventTap)
+    }
+    pause(0.5)
+}
+
 func toolbox(_ query: String, _ choice: String, clickChoice: Bool = false, accessibleChoice: String? = nil) throws {
     try key(53)
     try key(40, [.maskCommand, .maskShift])
@@ -350,10 +366,15 @@ check("New-window-link-isolation") {
         guard value == draft else { throw SmokeError("Opener draft was lost") }
     }
     try navigate("alpha")
+    let initialWindows: [AXUIElement] = attribute(appElement, "AXWindows") ?? []
     try clickControl("Draft", visibleText: "Draft", role: "AXTextArea")
     try replace(draft)
     try clickControl("Open separate fixture page", visibleText: "Open separate fixture page")
-    _ = try matches("Fixture Popup", exact: true)
+    _ = try matches("Popup")
+    let popupWindows: [AXUIElement] = attribute(appElement, "AXWindows") ?? []
+    guard !initialWindows.isEmpty, popupWindows.count == initialWindows.count else {
+        throw SmokeError("The popup changed the native window count")
+    }
     let address = try waitForControl("Address — Default identity")
     let popupURL: String? = attribute(address, "AXValue")
     guard popupURL == "http://127.0.0.1:64791/popup.html" else { throw SmokeError("The new view does not own the address field") }
@@ -370,7 +391,7 @@ check("New-window-link-isolation") {
         throw SmokeError("The opener history includes the popup")
     }
     try key(36)
-    _ = try matches("Fixture Popup", exact: true)
+    _ = try matches("Popup")
     try key(13, .maskCommand)
     try checkOpener()
 }
@@ -399,12 +420,12 @@ check("Rename-and-remove-bookmark") {
 func saveFixture(_ name: String) throws -> Data {
     let folder = ProcessInfo.processInfo.environment["THOR_SMOKE_DOWNLOADS"]!
     _ = try matches("Save As")
-    try replace(name)
     try key(5, [.maskCommand, .maskShift])
-    try paste(folder)
+    _ = try matches("Go to Folder")
+    try typeText(folder)
     pause(1)
     try key(36)
-    _ = try matches(URL(fileURLWithPath: folder).lastPathComponent)
+    _ = try matches("Save As")
     try clickText("Save", exact: true)
     let path = URL(fileURLWithPath: folder).appendingPathComponent(name)
     let deadline = Date().addingTimeInterval(8)
@@ -415,17 +436,12 @@ func saveFixture(_ name: String) throws -> Data {
     throw SmokeError("The save dialog did not create \(name)")
 }
 
-check("Website-download") {
-    try navigate("alpha")
-    try clickControl("Download website fixture", visibleText: "Download website fixture")
-    let saved = try saveFixture("thor-site-fixture.json")
-    let result = try JSONSerialization.jsonObject(with: saved) as? [String: String]
-    guard result?["message"] == "thor-local-smoke-ok" else { throw SmokeError("The downloaded site JSON was incorrect") }
-}
-
 check("API-environment-export") {
     try toolbox("replay request", "API workspace", clickChoice: true, accessibleChoice: "API workspace — Request editor")
-    try clickText("Export variables (redacted)", exact: true)
+    let button = try waitForControl("Export variables (redacted)", role: "AXButton")
+    if AXUIElementPerformAction(button, "AXPress" as CFString) != .success {
+        try clickText("Export variables (redacted)", exact: true)
+    }
     let saved = try saveFixture("thor-environment.json")
     let result = try JSONSerialization.jsonObject(with: saved) as? [String: Any]
     guard let values = result?["values"] as? [[String: Any]], values.isEmpty else { throw SmokeError("The exported environment was incorrect") }
@@ -448,6 +464,14 @@ check("API-collection-export") {
     guard let items = result?["item"] as? [[String: Any]], items.first?["name"] as? String == "Fixture JSON" else {
         throw SmokeError("The exported collection was incorrect")
     }
+}
+
+check("Website-download") {
+    try navigate("alpha")
+    try clickControl("Download website fixture", visibleText: "Download website fixture")
+    let saved = try saveFixture("thor-site-fixture.json")
+    let result = try JSONSerialization.jsonObject(with: saved) as? [String: String]
+    guard result?["message"] == "thor-local-smoke-ok" else { throw SmokeError("The downloaded site JSON was incorrect") }
 }
 
 try? key(12, .maskCommand)

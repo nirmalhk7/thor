@@ -45,10 +45,13 @@ cleanup() {
 trap cleanup EXIT
 curl --retry 5 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:64791/alpha.html > /dev/null
 python3 .github/thor-smoke/bridge.py "$app/Contents/MacOS/thor-labs" "$app_pid" | tee "$report/bridge.txt"
-"$RUNNER_TEMP/thor-ui-driver" "$app_pid" "$report" | tee "$report/results.txt"
+ui_status=0
+"$RUNNER_TEMP/thor-ui-driver" "$app_pid" "$report" | tee "$report/results.txt" || ui_status=$?
 descriptor="$THOR_DATA_DIR/Mcp/connection.json"
 for attempt in {1..30}; do
   [[ ! -e "$descriptor" ]] && break
   sleep 0.2
 done
 test ! -e "$descriptor"
+echo "PASS the packaged browser removes its bridge descriptor on quit"
+exit "$ui_status"
