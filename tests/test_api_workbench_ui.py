@@ -35,7 +35,8 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.addCleanup(self.page.close)
         self.page.add_init_script(
             """window.transfers = [];
-            window.cefQueryCancel = () => {};
+            window.cancelled = [];
+            window.cefQueryCancel = id => window.cancelled.push(id);
             window.cefQuery = ({request, onSuccess, onFailure}) => {
                 const command = JSON.parse(request);
                 if (command.command === "project_list") onSuccess(JSON.stringify([{id:"p1", name:"Fixture"}]));
@@ -44,7 +45,7 @@ class ApiWorkbenchUiTests(unittest.TestCase):
                 return window.transfers.length;
             };
             window.respond = (index, body = "{}") => window.transfers[index].onSuccess(JSON.stringify({
-                status:200, total_ms:1, body_bytes:body.length, headers:[],
+                status:200, total_ms:1, body_bytes:body.length, headers:[{name:"Content-Type", value:"application/json"}],
                 body:{encoding:"utf8", data:body}
             }));"""
         )
@@ -62,3 +63,46 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         send.click()
         self.page.evaluate("window.respond(1)")
         self.expect(self.page.locator("#check-results")).to_have_text("FAIL · JSON profile matches")
+
+    def test_new_request_clears_response_and_ignores_late_reply(self):
+        url = self.page.get_by_label("Request URL")
+        new = self.page.get_by_role("button", name="New request")
+        copy = self.page.get_by_role("button", name="Copy body")
+        send = self.page.locator("#send")
+        summary = self.page.locator("#response-summary")
+        body = self.page.get_by_label("Response body")
+        url.fill("http://localhost/first")
+        send.click()
+        self.page.evaluate("""window.respond(0, '{"page":"first"}')""")
+        self.expect(body).to_contain_text('"page": "first"')
+        self.expect(copy).to_be_enabled()
+        new.click()
+        self.expect(summary).to_have_text("No request sent")
+        self.expect(body).to_be_empty()
+        self.expect(copy).to_be_disabled()
+        self.expect(self.page.locator("#response-headers")).to_be_hidden()
+        self.expect(self.page.locator("#response-header-text")).to_be_empty()
+        self.expect(self.page.locator("#check-results")).to_be_empty()
+
+        url.fill("http://localhost/slow")
+        send.click()
+        new.click()
+        self.assertEqual(self.page.evaluate("window.cancelled"), [2])
+        url.fill("http://localhost/current")
+        send.click()
+        self.page.evaluate("""window.respond(1, '{"page":"slow"}')""")
+        self.expect(summary).to_have_text("Sending…")
+        self.expect(copy).to_be_disabled()
+        self.page.evaluate("""window.respond(2, '{"page":"current"}')""")
+        self.expect(body).to_contain_text('"page": "current"')
+        self.expect(copy).to_be_enabled()
+
+    def test_checks_evaluate_the_submitted_input(self):
+        self.page.get_by_label("Request URL").fill("http://localhost/fixture")
+        self.page.get_by_role("tab", name="Checks").click()
+        checks = self.page.get_by_label("Response checks (JSON)")
+        checks.fill('{"status":200}')
+        self.page.locator("#send").click()
+        checks.fill('{"status":404}')
+        self.page.evaluate("window.respond(0)")
+        self.expect(self.page.locator("#check-results")).to_have_text("PASS · HTTP status is 200")

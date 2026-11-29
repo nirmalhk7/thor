@@ -1,15 +1,20 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const state = { document: null, auth: { type: "none" }, response: null, pending: null };
+const state = { document: null, auth: { type: "none" }, response: null, pending: null, revision: 0 };
+let listRevision = 0;
 function query(command) {
-  let id;
+  let id, rejectQuery;
   const promise = new Promise((resolve, reject) => {
+    rejectQuery = reject;
     if (typeof window.cefQuery !== "function") { reject(new Error("Thor tool connection unavailable. Reopen this tool in Thor.")); return; }
     id = window.cefQuery({ request: JSON.stringify(command), onSuccess: text => {
       try { resolve(JSON.parse(text)); } catch { reject(new Error("Invalid tool response")); }
     }, onFailure: (_code, message) => reject(new Error(message)) });
   });
-  return { promise, cancel: () => { if (id !== undefined) window.cefQueryCancel(id); } };
+  return { promise, cancel: () => {
+    rejectQuery(new Error("Request cancelled."));
+    if (id !== undefined) window.cefQueryCancel?.(id);
+  } };
 }
 async function call(command) { return query(command).promise; }
 function message(text, error = false) { $("message").textContent = text; $("message").dataset.error = String(error); }
@@ -20,10 +25,11 @@ function pairs(text, separator) {
     return { name: line.slice(0, split).trim(), value: line.slice(split + 1).trim() };
   });
 }
-async function authentication() {
+async function authentication(revision) {
   if ($("auth-type").value === "none") return { type: "none" };
   if ($("token").value) {
     const result = await call({ command: "secret_store", value: $("token").value, persistent: $("persist-token").checked });
+    if (state.revision !== revision) throw new Error("The selected request changed.");
     state.auth = { type: "bearer", token: result.reference };
     $("token").value = "";
     $("auth-status").textContent = $("persist-token").checked ? "Credential reference stored in Keychain." : "Temporary credential available for this session.";
@@ -31,14 +37,14 @@ async function authentication() {
   if (state.auth.type !== "bearer") throw new Error("Enter a bearer token before sending or saving");
   return state.auth;
 }
-async function requestSpec() {
+async function requestSpec(revision) {
   const type = $("body-type").value, text = $("body").value;
   let body = { type: "empty" };
   if (type === "json") body = { type, value: JSON.parse(text) };
   if (type === "text") body = { type, text, content_type: "text/plain" };
   if (type === "form") body = { type, entries: pairs(text, "=") };
   if (type === "binary") body = { type, data: text, content_type: "application/octet-stream" };
-  return { method: $("method").value, url: $("url").value, headers: pairs($("headers").value, ":"), query: pairs($("params").value, "="), body, auth: await authentication() };
+  return { method: $("method").value, url: $("url").value, headers: pairs($("headers").value, ":"), query: pairs($("params").value, "="), body, auth: await authentication(revision) };
 }
 function variables() {
   const values = JSON.parse($("variables").value);
@@ -56,20 +62,55 @@ function renderResponse(response) {
   $("copy-response").disabled = false;
   message(response.body.encoding === "base64" ? "Binary response shown as lossless base64." : "Request completed.");
 }
+function clearResponse() {
+  state.response = null;
+  $("response-summary").textContent = "No request sent";
+  $("response-headers").hidden = true;
+  $("response-headers").open = false;
+  $("response-header-text").textContent = "";
+  $("response-body").textContent = "";
+  $("check-results").replaceChildren();
+  $("copy-response").disabled = true;
+  message("Enter a URL and send a request.");
+}
+function finishRun() {
+  state.pending = null;
+  $("send").disabled = false;
+  $("cancel").disabled = true;
+}
+function cancelRun() {
+  const run = state.pending;
+  finishRun();
+  run?.operation?.cancel();
+}
 async function send(event) {
   event.preventDefault();
   if (state.pending) return;
+  const run = { operation: null };
+  state.pending = run;
+  const revision = state.revision;
+  clearResponse();
   $("send").disabled = true;
   $("response-summary").textContent = "Sending…";
   message("Sending request…");
   try {
-    const request = await requestSpec();
-    const operation = query({ command: "api_send", request, variables: variables() });
-    state.pending = operation;
+    const checks = $("response-checks").value;
+    const runVariables = variables();
+    const request = await requestSpec(revision);
+    if (state.pending !== run) return;
+    run.operation = query({ command: "api_send", request, variables: runVariables });
     $("cancel").disabled = false;
-    const response=await operation.promise;renderResponse(response);renderChecks(response);
-  } catch (error) { message(error.message, true); $("response-summary").textContent = "Request failed or cancelled"; }
-  finally { state.pending = null; $("send").disabled = false; $("cancel").disabled = true; }
+    const response = await run.operation.promise;
+    if (state.pending !== run) return;
+    renderResponse(response);
+    renderChecks(response, checks);
+  } catch (error) {
+    if (state.pending !== run) return;
+    message(error.message, true);
+    $("response-summary").textContent = "Request failed";
+  } finally {
+    if (state.pending === run) finishRun();
+  }
 }
 async function projects(selected) {
   const values = await call({ command: "project_list" });
@@ -80,20 +121,30 @@ async function projects(selected) {
   await requests();
 }
 async function requests() {
+  const revision = ++listRevision;
   $("requests").replaceChildren();
   if (!$("project").value) { $("requests").textContent = "Create a project to keep requests."; return; }
   const values = await call({ command: "request_list", project: $("project").value });
+  if (revision !== listRevision) return;
   if (!values.length) $("requests").textContent = "Save your first request here.";
   for (const item of values) {
     const button = document.createElement("button");
     button.type = "button"; button.textContent = item.title; button.title = item.title;
     button.setAttribute("aria-current", String(state.document?.id === item.id));
-    button.addEventListener("click", () => openRequest(item.id).catch(error => message(error.message, true)));
+    button.addEventListener("click", () => openRequest(item.id));
     $("requests").append(button);
   }
 }
 async function openRequest(id) {
-  const item = await call({ command: "request_open", id });
+  resetRequest({ keepVariables: true });
+  const revision = state.revision;
+  let item;
+  try { item = await call({ command: "request_open", id }); }
+  catch (error) {
+    if (revision === state.revision) message(error.message, true);
+    return;
+  }
+  if (revision !== state.revision) return;
   state.document = item; state.auth = item.request.auth;
   $("method").value = item.request.method; $("url").value = item.request.url; $("request-title").value = item.title;
   $("headers").value = item.request.headers.map(header => `${header.name}: ${header.value}`).join("\n");
@@ -104,32 +155,50 @@ async function openRequest(id) {
   $("auth-type").value = state.auth.type === "bearer" ? "bearer" : "none"; $("token").value = ""; $("token").disabled = $("auth-type").value === "none";
   $("auth-status").textContent = state.auth.type === "bearer" ? "Saved credential reference selected. Enter a token to replace it." : "No saved authentication.";
   $("dirty").textContent = "Saved"; $("save-status").textContent = "";
-  await requests();
+  await requests().catch(error => { if (revision === state.revision) message(error.message, true); });
 }
 $("request-form").addEventListener("submit", send);
-$("cancel").addEventListener("click", () => { state.pending?.cancel(); });
-$("project").addEventListener("change", () => { state.document = null; requests().catch(error => message(error.message, true)); });
+$("cancel").addEventListener("click", () => {
+  cancelRun();
+  $("response-summary").textContent = "Request cancelled";
+  message("Request cancelled.");
+});
+$("project").addEventListener("change", () => { resetRequest({ keepVariables: true }); requests().catch(error => message(error.message, true)); });
 $("project-form").addEventListener("submit", async event => {
   event.preventDefault();
-  try { const project = await call({ command: "project_create", name: $("project-name").value }); $("project-name").value = ""; await projects(project.id); }
+  try { const project = await call({ command: "project_create", name: $("project-name").value }); $("project-name").value = ""; resetRequest({ keepVariables: true }); await projects(project.id); }
   catch (error) { message(error.message, true); }
 });
 $("save").addEventListener("click", async () => {
   $("save").disabled = true;
+  const revision = state.revision;
   try {
     if (!$("project").value) throw new Error("Create or select a project first");
     if (!$("request-title").value.trim()) throw new Error("Name this request before saving");
-    const command = { command: "request_save", project: $("project").value, title: $("request-title").value, request: await requestSpec() };
+    const command = { command: "request_save", project: $("project").value, title: $("request-title").value, request: await requestSpec(revision) };
+    if (revision !== state.revision) return;
     if (state.document) { command.id = state.document.id; command.revision = state.document.revision; }
-    const result = await call(command); state.document = result;
+    const result = await call(command);
+    if (revision !== state.revision) return;
+    state.document = result;
     $("dirty").textContent = "Saved"; $("save-status").textContent = "Saved to project";
     await requests();
-  } catch (error) { message(error.message, true); }
+  } catch (error) { if (revision === state.revision) message(error.message, true); }
   finally { $("save").disabled = false; }
 });
+function resetRequest({ keepVariables = false } = {}) {
+  state.revision += 1;
+  cancelRun();
+  clearResponse();
+  const runVariables = keepVariables ? $("variables").value : "{}";
+  state.document = null; state.auth = { type: "none" }; $("request-form").reset(); $("method").value = "GET"; $("variables").value = runVariables;
+  $("token").disabled = true; $("body").disabled = true; $("request-title").value = ""; $("dirty").textContent = "Unsaved"; $("save-status").textContent = "";
+  $("auth-status").textContent = "Temporary tokens remain in memory for this session.";
+  for (const button of $("requests").querySelectorAll("[aria-current]")) button.setAttribute("aria-current", "false");
+}
 $("new-request").addEventListener("click", () => {
-  state.document = null; state.auth = { type: "none" }; $("request-form").reset(); $("method").value = "GET"; $("variables").value = "{}";
-  $("token").disabled = true; $("body").disabled = true; $("request-title").value = ""; $("dirty").textContent = "Unsaved"; $("save-status").textContent = ""; $("url").focus();
+  resetRequest();
+  $("url").focus();
 });
 $("body-type").addEventListener("change", () => { $("body").disabled = $("body-type").value === "empty"; });
 $("auth-type").addEventListener("change", () => { state.auth = { type: "none" }; $("token").disabled = $("auth-type").value === "none"; $("token").value = ""; });
@@ -138,7 +207,14 @@ for (const tab of document.querySelectorAll("[data-panel]")) tab.addEventListene
   for (const item of document.querySelectorAll("[data-panel]")) { const active = item === tab; item.setAttribute("aria-selected", String(active)); $("panel-" + item.dataset.panel).hidden = !active; }
 });
 $("copy-response").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(state.response.body.data); message("Response body copied."); } catch { message("Copy unavailable. Select the response body and copy it.", true); }
+  const response = state.response;
+  if (!response) return;
+  try {
+    await navigator.clipboard.writeText(response.body.data);
+    if (state.response === response) message("Response body copied.");
+  } catch {
+    if (state.response === response) message("Copy unavailable. Select the response body and copy it.", true);
+  }
 });
 document.addEventListener("keydown", event => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); $("request-form").requestSubmit(); } });
 projects().catch(error => message(error.message, true));
@@ -181,8 +257,8 @@ $("export-environment").addEventListener("click",()=>{
  catch(error){message(error.message,true);}
 });
 
-function renderChecks(response){
+function renderChecks(response, source){
  const list=$("check-results");list.replaceChildren();
- try{const checks=ThorCollections.evaluateResponseChecks(response,$("response-checks").value);for(const check of checks){const item=document.createElement("li");item.textContent=`${check.passed?"PASS":"FAIL"} · ${check.name}`;list.append(item);}if(checks.length)message(`${checks.filter(x=>x.passed).length}/${checks.length} response checks passed.`);else { const item=document.createElement("li");item.textContent="No response checks evaluated.";list.append(item); }}
+ try{const checks=ThorCollections.evaluateResponseChecks(response,source);for(const check of checks){const item=document.createElement("li");item.textContent=`${check.passed?"PASS":"FAIL"} · ${check.name}`;list.append(item);}if(checks.length)message(`${checks.filter(x=>x.passed).length}/${checks.length} response checks passed.`);else { const item=document.createElement("li");item.textContent="No response checks evaluated.";list.append(item); }}
  catch(error){message(error.message,true);}
 }
