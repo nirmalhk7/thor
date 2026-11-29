@@ -98,6 +98,29 @@ kbd { font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; padding:
 .feature-choice:hover,.feature-choice[aria-pressed=true]{background:var(--raised)}
 .feature-choice[aria-pressed=true]{color:var(--accent)}
 .feature-choice:disabled{opacity:.65;cursor:wait}
+.feature-contract {
+  margin-top: 24px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.feature-contract summary { cursor: pointer; font-weight: 600; }
+.feature-contract .input-note { margin-top: 8px; }
+.feature-contract dl { margin: 8px 0 0; }
+.feature-contract dl:empty { display: none; }
+.feature-contract dt { margin-top: 8px; color: var(--muted); overflow-wrap: anywhere; }
+.feature-contract dt code { color: var(--text); }
+.feature-contract dd { margin: 2px 0 0; }
+#feature-input-example { margin-top: 12px; }
+#feature-example-json {
+  padding: 12px;
+  background: var(--inset);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.7 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+#feature-load-example { margin-top: 0; }
 .input-note{max-width:65ch;margin:10px 0 16px}
 @media(max-width:800px){.control-center{grid-template-columns:220px minmax(0,1fr)}.control-center .analyzer{padding:28px 24px}}
 

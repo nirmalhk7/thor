@@ -2,6 +2,7 @@
 
 mod ai;
 mod commands;
+mod feature_inputs;
 mod persistence;
 mod web3;
 

@@ -1,0 +1,981 @@
+{
+  "component-tree-lens": {
+    "fields": [
+      {"name": "root", "type": "object", "requirement": "Required", "description": "Root DOM node. Each node has a tag and may include attributes mapped to strings, text, and child nodes."}
+    ],
+    "example": {"root": {"tag": "main", "children": [{"tag": "button", "text": "Save"}]}}
+  },
+  "responsive-matrix": {
+    "fields": [
+      {"name": "captures", "type": "array of [viewport, element boxes]", "requirement": "Required", "description": "Each viewport has label, width, and height. Each box has selector, x, y, width, height, and font_size_px."}
+    ],
+    "example": {"captures": [[{"label": "mobile", "width": 375, "height": 812}, [{"selector": "main", "x": 0, "y": 0, "width": 375, "height": 420, "font_size_px": 16}]]]}
+  },
+  "css-cascade": {
+    "fields": [
+      {"name": "declarations", "type": "array of objects", "requirement": "Required", "description": "Each declaration has selector, property, and value strings. Optional important is a boolean and order is a non-negative integer."}
+    ],
+    "example": {"declarations": [{"selector": "button", "property": "color", "value": "red", "order": 0}, {"selector": ".primary", "property": "color", "value": "navy", "order": 1}]}
+  },
+  "design-tokens": {
+    "fields": [
+      {"name": "declarations", "type": "array of objects", "requirement": "Required", "description": "CSS declarations with selector, property, and value strings. Include optional important and order."},
+      {"name": "canonical", "type": "array of strings", "requirement": "Optional", "description": "Values expected in the design system. Supplying this list enables a drift report."}
+    ],
+    "example": {"declarations": [{"selector": ":root", "property": "--accent", "value": "#224488"}, {"selector": ".button", "property": "color", "value": "#224488"}]}
+  },
+  "a11y-lens": {
+    "fields": [
+      {"name": "nodes", "type": "array of objects", "requirement": "Required", "description": "DOM nodes with tag and optional attributes, text, and children."}
+    ],
+    "example": {"nodes": [{"tag": "button", "attributes": {"aria-label": "Save"}}, {"tag": "img", "attributes": {"alt": "Sample"}}]}
+  },
+  "state-timetravel": {
+    "fields": [
+      {"name": "op", "type": "string", "requirement": "Optional", "description": "Use record to store a snapshot, restore to read one, or diff to compare two. Omitting op lists snapshots."},
+      {"name": "label", "type": "string", "requirement": "Required for record", "description": "Snapshot name."},
+      {"name": "state", "type": "any JSON", "requirement": "Optional for record", "description": "Recorded application state. Defaults to null."},
+      {"name": "index", "type": "non-negative integer", "requirement": "Required for restore", "description": "Snapshot index returned by record."},
+      {"name": "from", "type": "non-negative integer", "requirement": "Required for diff", "description": "Earlier snapshot index."},
+      {"name": "to", "type": "non-negative integer", "requirement": "Required for diff", "description": "Later snapshot index."}
+    ],
+    "example": {}
+  },
+  "cls-heatmap": {
+    "fields": [
+      {"name": "entries", "type": "array of objects", "requirement": "Required", "description": "Layout shifts with node, score, and had_recent_input."}
+    ],
+    "example": {"entries": [{"node": "main", "score": 0.12, "had_recent_input": false}]}
+  },
+  "component-sandbox": {
+    "fields": [
+      {"name": "tag", "type": "string", "requirement": "Required", "description": "HTML tag name for the generated snippet."},
+      {"name": "props", "type": "any JSON", "requirement": "Optional", "description": "Properties for the component. Use an object to include named props."},
+      {"name": "template_html", "type": "string", "requirement": "Optional", "description": "Markup to include in the generated snippet."}
+    ],
+    "example": {"tag": "button", "props": {"type": "button"}, "template_html": "Save"}
+  },
+  "network-component-binding": {
+    "fields": [
+      {"name": "windows", "type": "array of objects", "requirement": "Required", "description": "Render intervals with component, start_ms, and end_ms."},
+      {"name": "events", "type": "array of objects", "requirement": "Required", "description": "Recorded requests with url and start_ms. Include initiator_component if known."}
+    ],
+    "example": {"windows": [{"component": "Profile", "start_ms": 20, "end_ms": 100}], "events": [{"url": "https://fixture.invalid/profile", "start_ms": 35}]}
+  },
+  "font-auditor": {
+    "fields": [
+      {"name": "faces", "type": "array of objects", "requirement": "Required", "description": "Font faces with family and weight. Optional font_display and bytes describe delivery."},
+      {"name": "used_families", "type": "array of strings", "requirement": "Optional", "description": "Families used in the rendered page."}
+    ],
+    "example": {"faces": [{"family": "Fixture Sans", "weight": 400, "font_display": "swap", "bytes": 12000}], "used_families": ["Fixture Sans"]}
+  },
+  "zindex-visualizer": {
+    "fields": [
+      {"name": "elements", "type": "array of objects", "requirement": "Required", "description": "Elements with selector, optional z_index, creates_stacking_context, and position."}
+    ],
+    "example": {"elements": [{"selector": ".dialog", "z_index": 10, "creates_stacking_context": true, "position": "fixed"}]}
+  },
+  "hydration-diff-lens": {
+    "fields": [
+      {"name": "server_html", "type": "string", "requirement": "Required", "description": "Original HTML emitted by the server."},
+      {"name": "client_html", "type": "string", "requirement": "Required", "description": "HTML snapshot after hydration."}
+    ],
+    "example": {"server_html": "<main><h1>Loading</h1></main>", "client_html": "<main><h1>Profile</h1></main>"}
+  },
+  "css-coverage-map": {
+    "fields": [
+      {"name": "rules", "type": "array of objects", "requirement": "Required if coverage_json is omitted", "description": "CSS rules with selector, used, and bytes."},
+      {"name": "coverage_json", "type": "JSON string", "requirement": "Alternative", "description": "Recorded CSS coverage JSON."}
+    ],
+    "example": {"rules": [{"selector": ".header", "used": true, "bytes": 45}, {"selector": ".print-only", "used": false, "bytes": 23}]}
+  },
+  "focus-order-overlay": {
+    "fields": [
+      {"name": "nodes", "type": "array of objects", "requirement": "Required if probe_json is omitted", "description": "Focusable elements with selector, tab_index, visible, disabled, and order_hint."},
+      {"name": "probe_json", "type": "JSON string", "requirement": "Alternative", "description": "Recorded focus probe JSON."}
+    ],
+    "example": {"nodes": [{"selector": "#save", "tab_index": 0, "visible": true, "disabled": false, "order_hint": 1}]}
+  },
+  "event-listener-map": {
+    "fields": [
+      {"name": "entries", "type": "array of objects", "requirement": "Required", "description": "Listeners with selector, event_type, passive, once, and capture."}
+    ],
+    "example": {"entries": [{"selector": "#save", "event_type": "click", "passive": false, "once": false, "capture": false}]}
+  },
+  "css-variable-inspector": {
+    "fields": [
+      {"name": "definitions", "type": "object of strings", "requirement": "Required", "description": "Map custom property names to their CSS values."},
+      {"name": "references", "type": "array of strings", "requirement": "Required", "description": "Custom property references to trace."}
+    ],
+    "example": {"definitions": {"--accent": "navy", "--link": "var(--accent)"}, "references": ["--link", "--missing"]}
+  },
+  "layout-thrash-detector": {
+    "fields": [
+      {"name": "ops", "type": "array of objects", "requirement": "Required", "description": "Layout reads and writes with kind, selector, and timestamp_ms."}
+    ],
+    "example": {"ops": [{"kind": "write", "selector": "main", "timestamp_ms": 1}, {"kind": "read", "selector": "main", "timestamp_ms": 2}]}
+  },
+  "media-cq-matrix": {
+    "fields": [
+      {"name": "captures", "type": "array of objects", "requirement": "Required", "description": "Query observations with query, matches, and applied_rules."}
+    ],
+    "example": {"captures": [{"query": "(min-width: 768px)", "matches": true, "applied_rules": 2}]}
+  },
+  "image-delivery-auditor": {
+    "fields": [
+      {"name": "images", "type": "array of objects", "requirement": "Required for pasted evidence", "description": "Images with url, natural_w, natural_h, display_w, display_h, bytes, format, has_srcset, and loading."}
+    ],
+    "example": {"images": [{"url": "https://fixture.invalid/banner.png", "natural_w": 1200, "natural_h": 600, "display_w": 300, "display_h": 150, "bytes": 64000, "format": "png", "has_srcset": false, "loading": "eager"}]}
+  },
+  "css-containment-advisor": {
+    "fields": [
+      {"name": "nodes", "type": "array of objects", "requirement": "Required", "description": "Candidates with selector, has_layout_isolation, paints_independently, and size_known."}
+    ],
+    "example": {"nodes": [{"selector": ".card", "has_layout_isolation": true, "paints_independently": true, "size_known": true}]}
+  },
+  "aria-live-monitor": {
+    "fields": [
+      {"name": "events", "type": "array of objects", "requirement": "Required", "description": "Announcements with region, politeness, text, and timestamp_ms."}
+    ],
+    "example": {"events": [{"region": "status", "politeness": "polite", "text": "Saved", "timestamp_ms": 100}]}
+  },
+  "selector-specificity-budget": {
+    "fields": [
+      {"name": "selectors", "type": "array of strings", "requirement": "Required", "description": "CSS selectors to compare against the specificity limit."},
+      {"name": "budget", "type": "three non-negative integers", "requirement": "Optional", "description": "Maximum specificity as [IDs, classes, elements]. Default is [0, 3, 2]."}
+    ],
+    "example": {"selectors": [".card button", "#main .card button"], "budget": [0, 3, 2]}
+  },
+  "dom-snapshot-capture": {
+    "fields": [
+      {"name": "root", "type": "object", "requirement": "Required if no JSON string is supplied", "description": "DOM node with tag and optional attributes, text, and children."},
+      {"name": "json", "type": "JSON string", "requirement": "Alternative", "description": "Captured DOM snapshot JSON. dom_json is an alias."}
+    ],
+    "example": {"root": {"tag": "main", "children": [{"tag": "h1", "text": "Profile"}]}}
+  },
+  "api-workbench": {
+    "fields": [
+      {"name": "request", "type": "object", "requirement": "Required", "description": "HTTP request with method and URL. Optional headers map names to strings and body is text."}
+    ],
+    "note": "This action sends an HTTP request. Use API workspace to compose a request for your own local fixture."
+  },
+  "auth-vault": {
+    "fields": [
+      {"name": "op", "type": "string", "requirement": "Optional", "description": "Omit to list stored authentication context names. Use store to add an in-memory context."},
+      {"name": "name", "type": "string", "requirement": "Required for store", "description": "Name of the context."},
+      {"name": "scheme", "type": "tagged object", "requirement": "Required for store", "description": "Object keyed by Bearer, Basic, ApiKey, or WebhookSecret. Use synthetic credentials."}
+    ],
+    "example": {}
+  },
+  "contract-validation": {
+    "fields": [
+      {"name": "value", "type": "any JSON", "requirement": "Required", "description": "Captured value to validate."},
+      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Expected type, properties, and required fields."}
+    ],
+    "example": {"value": {"ok": true}, "schema": {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}}
+  },
+  "webhook-sink": {
+    "fields": [
+      {"name": "op", "type": "string", "requirement": "Optional", "description": "Omit to check the bound port, or use list to review captured requests. Start and stop manage a listener."},
+      {"name": "port", "type": "non-negative integer", "requirement": "Optional for start", "description": "Local port from 0 to 65535. Zero asks the system to choose a port."}
+    ],
+    "example": {}
+  },
+  "idor-matrix": {
+    "fields": [],
+    "note": "This workflow requires a live target or captured request and can send requests across identities. For pasted evidence, use Authorization Matrix."
+  },
+  "request-chaining": {
+    "fields": [
+      {"name": "steps", "type": "array of objects", "requirement": "Required", "description": "Each step has name and request. A request includes method, URL, and optional headers and body. Optional captures map names to response fields."}
+    ],
+    "note": "Running a chain sends HTTP requests. This catalog supplies no offline fixture for it."
+  },
+  "grpc-graphql": {
+    "fields": [
+      {"name": "query", "type": "string", "requirement": "Alternative", "description": "GraphQL query document to parse locally."},
+      {"name": "path", "type": "string", "requirement": "Alternative", "description": "gRPC path of the form /package.Service/Method. Supply query or path."}
+    ],
+    "example": {"query": "query Profile { viewer { name } }"}
+  },
+  "trace-adjacency": {
+    "fields": [
+      {"name": "spans", "type": "array of objects", "requirement": "Required", "description": "Spans with span_id, service, name, duration_ms, and optional parent_id."}
+    ],
+    "example": {"spans": [{"span_id": "root", "service": "web", "name": "GET /profile", "duration_ms": 60}, {"span_id": "child", "parent_id": "root", "service": "catalog", "name": "read", "duration_ms": 25}]}
+  },
+  "mock-stub": {
+    "fields": [
+      {"name": "op", "type": "string", "requirement": "Optional", "description": "Use match to check configured routes, or add to register a mock. Omitting op creates mocks from recorded traffic."},
+      {"name": "method", "type": "string", "requirement": "Required for match", "description": "HTTP method to match."},
+      {"name": "path", "type": "string", "requirement": "Required for match", "description": "Request path to match."},
+      {"name": "route", "type": "object", "requirement": "Required for add", "description": "Mock with method, path_pattern, status, and body."}
+    ],
+    "example": {"op": "match", "method": "GET", "path": "/fixture"}
+  },
+  "chaos-injection": {
+    "fields": [
+      {"name": "op", "type": "string", "requirement": "Optional", "description": "Use add to register a rule. The default operation evaluates existing rules for a URL."},
+      {"name": "rule", "type": "object", "requirement": "Required for add", "description": "Rule with url_pattern and optional added_latency_ms, error_rate, and error_status."},
+      {"name": "url", "type": "string", "requirement": "Required for evaluation", "description": "URL to look up in the local rules."},
+      {"name": "request_id", "type": "string", "requirement": "Optional for evaluation", "description": "Request identifier used by the rule evaluation."}
+    ],
+    "example": {"url": "https://fixture.invalid/catalog", "request_id": "sample"}
+  },
+  "idempotency-auditor": {
+    "fields": [
+      {"name": "events", "type": "array of objects", "requirement": "Required", "description": "Recorded calls with method, url, and optional idempotency_key."}
+    ],
+    "example": {"events": [{"method": "POST", "url": "https://fixture.invalid/orders", "idempotency_key": "sample-order"}, {"method": "POST", "url": "https://fixture.invalid/orders", "idempotency_key": "sample-order"}]}
+  },
+  "db-adjacency": {
+    "fields": [
+      {"name": "queries", "type": "array of strings", "requirement": "Required", "description": "Recorded SQL statements to classify."},
+      {"name": "cache_ops", "type": "array of objects", "requirement": "Optional", "description": "Each cache observation has key and optional table and hit."}
+    ],
+    "example": {"queries": ["SELECT name FROM products"], "cache_ops": [{"key": "products:1", "table": "products", "hit": true}]}
+  },
+  "webhook-signature-vault": {
+    "fields": [
+      {"name": "input", "type": "object", "requirement": "Required", "description": "Payload text, secret or vault context name, and provided_signature. Optional algorithm, timestamp, now, and tolerance_secs."}
+    ],
+    "example": {"input": {"payload": "The quick brown fox jumps over the lazy dog", "secret": "key", "provided_signature": "sha256=f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8", "algorithm": "sha256"}}
+  },
+  "rate-limit-probe": {
+    "fields": [
+      {"name": "samples", "type": "array of objects", "requirement": "Required for pasted evidence", "description": "Captured replies with status and timestamp_ms. Optional retry_after_secs, remaining, and limit."}
+    ],
+    "note": "The example analyzes recorded replies.",
+    "example": {"samples": [{"status": 200, "remaining": 1, "limit": 2, "timestamp_ms": 0}, {"status": 429, "retry_after_secs": 1, "remaining": 0, "limit": 2, "timestamp_ms": 200}]}
+  },
+  "pagination-auditor": {
+    "fields": [
+      {"name": "pages", "type": "array of objects", "requirement": "Required for pasted evidence", "description": "Each page has page, page_size, items, and optional total and next_cursor."}
+    ],
+    "note": "The example analyzes recorded pages.",
+    "example": {"pages": [{"page": 1, "page_size": 2, "items": 2, "total": 3, "next_cursor": "next"}, {"page": 2, "page_size": 2, "items": 1, "total": 3}]}
+  },
+  "cache-semantics-lens": {
+    "fields": [
+      {"name": "entries", "type": "array of objects", "requirement": "Required", "description": "Recorded responses with url, method, cache_control, status, and optional etag and vary."}
+    ],
+    "example": {"entries": [{"url": "https://fixture.invalid/catalog", "method": "GET", "cache_control": "public, max-age=60", "status": 200, "etag": "fixture-1"}]}
+  },
+  "multipart-workbench": {
+    "fields": [
+      {"name": "parts", "type": "array of objects", "requirement": "Required", "description": "Part metadata with name and size, and optional filename and content_type. Use sizes in bytes."}
+    ],
+    "example": {"parts": [{"name": "upload", "filename": "sample.txt", "content_type": "text/plain", "size": 12}]}
+  },
+  "sse-ws-server-lab": {
+    "fields": [
+      {"name": "events", "type": "array of objects", "requirement": "Optional in report mode", "description": "Recorded events with kind, payload text, and timestamp_ms."}
+    ],
+    "note": "The default report also reads listener status.",
+    "example": {"events": [{"kind": "message", "payload": "ready", "timestamp_ms": 15}, {"kind": "message", "payload": "done", "timestamp_ms": 40}]}
+  },
+  "openapi-diff-gate": {
+    "fields": [
+      {"name": "before", "type": "array of objects", "requirement": "Required for direct diff", "description": "Baseline operations with path, method, and optional operation_id."},
+      {"name": "after", "type": "array of objects", "requirement": "Required for direct diff", "description": "Candidate operations in the same shape."},
+      {"name": "openapi", "type": "object", "requirement": "Alternative", "description": "OpenAPI document to normalize into operations. With interactions, validates the captured traffic."},
+      {"name": "paths", "type": "array of objects", "requirement": "Required for traffic without openapi", "description": "Operations to validate captured traffic against."},
+      {"name": "interactions", "type": "array of objects", "requirement": "Required for traffic validation", "description": "Captured method, path, and status records."}
+    ],
+    "example": {"before": [{"path": "/catalog", "method": "GET", "operation_id": "list"}], "after": [{"path": "/catalog", "method": "GET", "operation_id": "list"}, {"path": "/health", "method": "GET", "operation_id": "health"}]}
+  },
+  "oauth-flow-capture": {
+    "fields": [
+      {"name": "steps", "type": "array of objects", "requirement": "Required", "description": "Recorded steps with step, url, and params as a string map. Use redacted values."}
+    ],
+    "example": {"steps": [{"step": "authorize", "url": "https://fixture.invalid/authorize", "params": {"response_type": "code", "state": "fixture-state"}}]}
+  },
+  "queue-adjacency": {
+    "fields": [
+      {"name": "hops", "type": "array of objects", "requirement": "Required", "description": "Message hops with from, to, latency_ms, and topic."}
+    ],
+    "example": {"hops": [{"from": "web", "to": "worker", "latency_ms": 35, "topic": "orders"}]}
+  },
+  "grpc-stream-workbench": {
+    "fields": [
+      {"name": "frames", "type": "array of objects", "requirement": "Required", "description": "Recorded frames with stream_id, flags, message_bytes, and timestamp_ms."}
+    ],
+    "example": {"frames": [{"stream_id": 1, "flags": "DATA", "message_bytes": 128, "timestamp_ms": 10}]}
+  },
+  "live-stub-server": {
+    "fields": [
+      {"name": "routes", "type": "array of objects", "requirement": "Optional in report mode", "description": "Proposed routes with method, path, status, and body text."}
+    ],
+    "note": "The default report checks collisions and reads listener status.",
+    "example": {"routes": [{"method": "GET", "path": "/fixture", "status": 200, "body": "ok"}]}
+  },
+  "header-contract-fuzzer": {
+    "fields": [],
+    "note": "This lab generates test traffic variants and can send requests. For pasted response headers, use Header Analyzer."
+  },
+  "authz-matrix": {
+    "fields": [
+      {"name": "probes", "type": "array of objects", "requirement": "Required", "description": "Recorded outcomes with role, endpoint, should_allow, and HTTP status."}
+    ],
+    "example": {"probes": [{"role": "reader", "endpoint": "/profile", "should_allow": true, "status": 200}, {"role": "guest", "endpoint": "/profile", "should_allow": false, "status": 403}]}
+  },
+  "response-diff": {
+    "fields": [
+      {"name": "a", "type": "object", "requirement": "Required", "description": "Baseline snapshot with numeric status, optional string-valued headers, and optional body text."},
+      {"name": "b", "type": "object", "requirement": "Required", "description": "Candidate snapshot in the same shape."}
+    ],
+    "example": {"a": {"status": 200, "headers": {"content-type": "text/plain"}, "body": "draft"}, "b": {"status": 200, "headers": {"content-type": "text/plain"}, "body": "published"}}
+  },
+  "header-analyzer": {
+    "fields": [
+      {"name": "headers", "type": "object of strings", "requirement": "Required", "description": "Captured response headers, keyed by name."}
+    ],
+    "example": {"headers": {"content-type": "text/plain", "x-content-type-options": "nosniff"}}
+  },
+  "jwt-deep": {
+    "fields": [
+      {"name": "jwt", "type": "string", "requirement": "Required", "description": "Redacted or synthetic JWT in compact form for local decoding."},
+      {"name": "now_unix", "type": "non-negative integer", "requirement": "Optional", "description": "Unix time in seconds for checking expiry. Defaults to 0."},
+      {"name": "secret", "type": "string", "requirement": "Optional", "description": "Synthetic HMAC key for local signature verification. Omit to inspect claims only."}
+    ],
+    "example": {"jwt": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmaXh0dXJlIiwiZXhwIjoyMDAwMDAwMDAwfQ.c2FtcGxl", "now_unix": 1900000000}
+  },
+  "promote-finding": {
+    "fields": [
+      {"name": "title", "type": "string", "requirement": "Optional", "description": "Title for a generated evidence bundle."},
+      {"name": "target", "type": "string", "requirement": "Optional", "description": "Label or URL associated with captured evidence."},
+      {"name": "traces", "type": "array of objects", "requirement": "Optional", "description": "Redacted network records with method, url, headers, status, and optional body text."}
+    ],
+    "example": {"title": "Recorded header review", "target": "local fixture", "traces": [{"method": "GET", "url": "https://fixture.invalid/", "headers": {}, "status": 200}]}
+  },
+  "surface-crawler": {
+    "fields": [
+      {"name": "discovered", "type": "array of [kind, URL]", "requirement": "Required", "description": "Previously discovered resources. This input path classifies pasted records."},
+      {"name": "host_allowlist", "type": "array of strings", "requirement": "Optional", "description": "Host names to keep."}
+    ],
+    "example": {"discovered": [["script", "https://fixture.invalid/app.js"]], "host_allowlist": ["fixture.invalid"]}
+  },
+  "storage-auditor": {
+    "fields": [
+      {"name": "items", "type": "array of objects", "requirement": "Required", "description": "Storage entries with store, key, value and optional http_only, secure, and same_site. Use redacted values."}
+    ],
+    "example": {"items": [{"store": "localStorage", "key": "theme", "value": "dark"}]}
+  },
+  "fuzz-repeater": {
+    "fields": [],
+    "note": "This tool generates request mutations. For analysis of recorded responses, use Response Diff or Header Analyzer."
+  },
+  "csrf-analyzer": {
+    "fields": [
+      {"name": "context", "type": "object", "requirement": "Required", "description": "Captured method with optional has_csrf_token, cookie_same_site, uses_cookie_auth, and content_type."}
+    ],
+    "example": {"context": {"method": "POST", "has_csrf_token": true, "cookie_same_site": "Strict", "uses_cookie_auth": true, "content_type": "application/json"}}
+  },
+  "sink-pollution": {
+    "fields": [
+      {"name": "json", "type": "any JSON", "requirement": "Optional", "description": "Data to review locally for risky sink indicators."},
+      {"name": "script", "type": "string", "requirement": "Optional", "description": "Source text to inspect. The analyzer reads text."}
+    ],
+    "example": {"json": {"theme": "dark"}, "script": "const greeting = 'hello';"}
+  },
+  "tls-inspector": {
+    "fields": [
+      {"name": "info", "type": "object", "requirement": "Required", "description": "Captured protocol, cipher, cert_days_remaining, and optional self_signed and hostname_matches."}
+    ],
+    "example": {"info": {"protocol": "TLS1.3", "cipher": "TLS_AES_128_GCM_SHA256", "cert_days_remaining": 60, "hostname_matches": true}}
+  },
+  "oob-listener": {
+    "fields": [],
+    "note": "This tool manages an out-of-band interaction listener. There is no pasted-evidence example."
+  },
+  "dom-xss-taint-map": {
+    "fields": [
+      {"name": "flows", "type": "array of objects", "requirement": "Required if flows_json is omitted", "description": "Recorded flow with source and sink labels, plus optional via, sanitized, and sink_kind."},
+      {"name": "flows_json", "type": "JSON string", "requirement": "Alternative", "description": "Recorded flows in JSON text."}
+    ],
+    "example": {"flows": [{"source": "form input", "sink": "textContent", "sanitized": true}]}
+  },
+  "cors-deep-probe": {
+    "fields": [
+      {"name": "probes", "type": "array of objects", "requirement": "Required", "description": "Recorded origin and method with optional acao and acac response header values."}
+    ],
+    "example": {"probes": [{"origin": "https://fixture.invalid", "acao": "https://fixture.invalid", "method": "GET"}]}
+  },
+  "csp-policy-forensics": {
+    "fields": [
+      {"name": "policy", "type": "string", "requirement": "Required", "description": "Captured Content-Security-Policy header value."}
+    ],
+    "example": {"policy": "default-src 'self'; object-src 'none'; base-uri 'self'"}
+  },
+  "oauth-oidc-misconfig": {
+    "fields": [
+      {"name": "config", "type": "object", "requirement": "Required", "description": "Recorded authorization_endpoint, token_endpoint, response_types_supported, and grant_types_supported. Optional jwks_uri and claims."}
+    ],
+    "example": {"config": {"authorization_endpoint": "https://fixture.invalid/authorize", "token_endpoint": "https://fixture.invalid/token", "jwks_uri": "https://fixture.invalid/keys", "response_types_supported": ["code"], "grant_types_supported": ["authorization_code"]}}
+  },
+  "cookie-session-forensics": {
+    "fields": [
+      {"name": "cookies", "type": "array of objects", "requirement": "Required", "description": "Redacted cookies with name, value, secure, http_only, and optional same_site, domain, path, and max_age in seconds."}
+    ],
+    "example": {"cookies": [{"name": "preferences", "value": "redacted", "secure": true, "http_only": true, "same_site": "Strict", "path": "/"}]}
+  },
+  "session-fixation-lab": {
+    "fields": [],
+    "note": "This workflow is intended for session-fixation assessment. For pasted cookie evidence, use Cookie and Session Forensics."
+  },
+  "graphql-authz-matrix": {
+    "fields": [
+      {"name": "probes", "type": "array of objects", "requirement": "Required", "description": "Recorded observations with role, operation, field, should_allow, status, and errors as strings."}
+    ],
+    "example": {"probes": [{"role": "reader", "operation": "query", "field": "viewer", "should_allow": true, "status": 200, "errors": []}]}
+  },
+  "mass-assignment-diff": {
+    "fields": [
+      {"name": "diff", "type": "object", "requirement": "Required", "description": "Captured sent_fields, accepted_fields, and privileged_fields as string lists."}
+    ],
+    "example": {"diff": {"sent_fields": ["displayName"], "accepted_fields": ["displayName"], "privileged_fields": ["role"]}}
+  },
+  "race-window-repeater": {
+    "fields": [
+      {"name": "attempts", "type": "array of objects", "requirement": "Required for pasted evidence", "description": "Already recorded attempts with integer id, HTTP status, body_hash, start_ms, and end_ms."}
+    ],
+    "note": "The example only compares recorded timings.",
+    "example": {"attempts": [{"id": 1, "status": 200, "body_hash": "fixture", "start_ms": 0, "end_ms": 35}, {"id": 2, "status": 200, "body_hash": "fixture", "start_ms": 10, "end_ms": 45}]}
+  },
+  "ssrf-lab-harness": {
+    "fields": [],
+    "note": "This workflow requires an active target. There is no pasted-evidence example."
+  },
+  "sri-supply-chain-auditor": {
+    "fields": [
+      {"name": "scripts", "type": "array of objects", "requirement": "Required", "description": "Captured script src values with optional integrity, crossorigin, and bytes."}
+    ],
+    "example": {"scripts": [{"src": "https://fixture.invalid/app.js", "bytes": 1024}]}
+  },
+  "websocket-authz-probe": {
+    "fields": [
+      {"name": "probes", "type": "array of objects", "requirement": "Required", "description": "Recorded observations with role, url, connected, should_allow, and optional first_message."}
+    ],
+    "example": {"probes": [{"role": "guest", "url": "wss://fixture.invalid/events", "connected": false, "should_allow": false}]}
+  },
+  "perf-budgets": {
+    "fields": [
+      {"name": "vitals", "type": "object", "requirement": "Alternative evidence", "description": "Provide measured lcp_ms, inp_ms, cls, tbt_ms, or ttfb_ms. Synthetic values do not gate budgets."},
+      {"name": "load", "type": "object", "requirement": "Alternative evidence", "description": "A complete LoadMetrics report with request counts, throughput, and latency measurements."},
+      {"name": "resources", "type": "object", "requirement": "Alternative evidence", "description": "Measured transfer_bytes, decoded_bytes, and lcp_media_bytes. Decoded inflation also needs transfer bytes."},
+      {"name": "budgets", "type": "object", "requirement": "Optional", "description": "Core Web Vitals thresholds apply by default. Supply overrides as a complete set of desired gates, such as max_lcp_ms or max_transfer_bytes. Unspecified gates are skipped when this object is supplied."}
+    ],
+    "note": "Include at least one measurement with a matching threshold.",
+    "example": {"vitals": {"lcp_ms": 1500, "cls": 0.04}, "budgets": {"max_lcp_ms": 2500, "max_cls": 0.1}}
+  },
+  "trace-diff": {
+    "fields": [
+      {"name": "before", "type": "object of numbers", "requirement": "Required", "description": "Baseline metric values keyed by name."},
+      {"name": "after", "type": "object of numbers", "requirement": "Required", "description": "Candidate values using the same names and units."},
+      {"name": "regression_threshold_pct", "type": "number", "requirement": "Optional", "description": "Change threshold as a percentage. Defaults to 10."}
+    ],
+    "example": {"before": {"render_ms": 100}, "after": {"render_ms": 120}, "regression_threshold_pct": 10}
+  },
+  "waterfall-forensics": {
+    "fields": [
+      {"name": "resources", "type": "array of objects", "requirement": "Required if initiated is omitted", "description": "Recorded resource timing with url, start_ms, dns_ms, connect_ms, ttfb_ms, and download_ms. Optional bytes and render_blocking."},
+      {"name": "initiated", "type": "array of objects", "requirement": "Alternative", "description": "Dependencies with url, start_ms, total_ms, and optional initiator and render_blocking."}
+    ],
+    "example": {"resources": [{"url": "https://fixture.invalid/style.css", "start_ms": 0, "dns_ms": 2, "connect_ms": 5, "ttfb_ms": 30, "download_ms": 8, "render_blocking": true, "bytes": 2400}]}
+  },
+  "memory-leak-hunter": {
+    "fields": [
+      {"name": "samples", "type": "array of objects", "requirement": "Required", "description": "Heap readings with timestamp_ms and used_bytes."}
+    ],
+    "example": {"samples": [{"timestamp_ms": 0, "used_bytes": 100000}, {"timestamp_ms": 1000, "used_bytes": 105000}, {"timestamp_ms": 2000, "used_bytes": 106000}]}
+  },
+  "synthetic-monitor": {
+    "fields": [
+      {"name": "target", "type": "string", "requirement": "Required for summary", "description": "Target label for querying previously recorded measurements."},
+      {"name": "check", "type": "object", "requirement": "Alternative", "description": "Record a check with target, success, latency_ms, timestamp_ms, and optional synthetic marker."},
+      {"name": "session", "type": "recorded session object", "requirement": "Alternative", "description": "Import captured traces and interactions from a Thor RecordedSession."}
+    ],
+    "example": {"target": "local fixture"}
+  },
+  "rum-lab": {
+    "fields": [
+      {"name": "lab", "type": "browser metrics object", "requirement": "Required", "description": "Lab report containing lcp_ms, inp_ms, fid_ms, cls, fcp_ms, ttfb_ms, tbt_ms, dom_content_loaded_ms, and dom_interactive_ms. Optional synthetic flag."},
+      {"name": "rum", "type": "browser metrics object", "requirement": "Required", "description": "Real-user report in the same shape and units."}
+    ],
+    "example": {"lab": {"lcp_ms": 1400, "inp_ms": 80, "fid_ms": 20, "cls": 0.02, "fcp_ms": 750, "ttfb_ms": 200, "tbt_ms": 45, "dom_content_loaded_ms": 500, "dom_interactive_ms": 650}, "rum": {"lcp_ms": 1900, "inp_ms": 110, "fid_ms": 30, "cls": 0.04, "fcp_ms": 950, "ttfb_ms": 280, "tbt_ms": 60, "dom_content_loaded_ms": 700, "dom_interactive_ms": 850}}
+  },
+  "hdr-histogram-helper": {
+    "fields": [
+      {"name": "samples", "type": "array of numbers", "requirement": "Required", "description": "Measured latencies in milliseconds."}
+    ],
+    "example": {"samples": [12, 14, 15, 18, 24, 38]}
+  },
+  "inp-attribution": {
+    "fields": [
+      {"name": "interactions", "type": "array of objects", "requirement": "Required", "description": "Measured target, input_delay_ms, processing_ms, and presentation_ms for each interaction."}
+    ],
+    "example": {"interactions": [{"target": "#save", "input_delay_ms": 25, "processing_ms": 80, "presentation_ms": 30}]}
+  },
+  "cdn-cache": {
+    "fields": [
+      {"name": "entries", "type": "array of objects", "requirement": "Required", "description": "Captured url with optional cache_control, age_secs, and x_cache."}
+    ],
+    "example": {"entries": [{"url": "https://fixture.invalid/logo.svg", "cache_control": "public, max-age=3600", "age_secs": 45, "x_cache": "HIT"}]}
+  },
+  "vitals-under-load": {
+    "fields": [
+      {"name": "samples", "type": "array of [user count, LCP in milliseconds]", "requirement": "Required", "description": "Measured LCP at each virtual user count."},
+      {"name": "lcp_budget_ms", "type": "number", "requirement": "Optional", "description": "Largest acceptable LCP. Defaults to 2500 ms."}
+    ],
+    "example": {"samples": [[1, 1000], [10, 1600], [20, 2700]], "lcp_budget_ms": 2500}
+  },
+  "flame-graph": {
+    "fields": [
+      {"name": "folded", "type": "array of strings", "requirement": "Required", "description": "Folded stack lines with semicolon-separated frames and a trailing sample count."},
+      {"name": "op", "type": "string", "requirement": "Optional", "description": "Use profile to return a profile artifact. Omit for a flame graph."},
+      {"name": "name", "type": "string", "requirement": "Optional for profile", "description": "Profile title."}
+    ],
+    "example": {"folded": ["main;render 10", "main;parse 5"]}
+  },
+  "third-party-attribution": {
+    "fields": [
+      {"name": "first_party", "type": "string", "requirement": "Required", "description": "First-party host or URL used to group captured resources."},
+      {"name": "resources", "type": "array of objects", "requirement": "Required", "description": "Timing entries with url, start_ms, dns_ms, connect_ms, ttfb_ms, download_ms, and optional bytes and render_blocking."}
+    ],
+    "example": {"first_party": "fixture.invalid", "resources": [{"url": "https://assets.invalid/style.css", "start_ms": 0, "dns_ms": 2, "connect_ms": 3, "ttfb_ms": 30, "download_ms": 8, "bytes": 2400}]}
+  },
+  "lcp-element-forensics": {
+    "fields": [
+      {"name": "payload", "type": "object", "requirement": "Required", "description": "Captured element data with optional url, element_type, size_bytes, render_ms, load_ms, discover_ms, and vitals_json string."}
+    ],
+    "example": {"payload": {"url": "https://fixture.invalid/banner.png", "element_type": "img", "size_bytes": 56000, "render_ms": 900, "load_ms": 450, "discover_ms": 100}}
+  },
+  "long-task-radar": {
+    "fields": [
+      {"name": "tasks", "type": "array of objects", "requirement": "Required", "description": "Each task includes duration_ms and start_ms. Optional script_url, name, and inp_overlap."}
+    ],
+    "example": {"tasks": [{"duration_ms": 72, "start_ms": 80, "name": "render", "inp_overlap": true}]}
+  },
+  "main-thread-block-map": {
+    "fields": [
+      {"name": "slices", "type": "array of objects", "requirement": "Required", "description": "Recorded category and duration_ms."}
+    ],
+    "example": {"slices": [{"category": "render", "duration_ms": 70}, {"category": "layout", "duration_ms": 30}]}
+  },
+  "bfcache-probe": {
+    "fields": [
+      {"name": "samples", "type": "array of objects", "requirement": "Required", "description": "Navigation results with restored, optional restore_ms, and optional not_restored_reasons."}
+    ],
+    "example": {"samples": [{"restored": true, "restore_ms": 35}, {"restored": false}]}
+  },
+  "freeze-resume-bench": {
+    "fields": [
+      {"name": "samples", "type": "array of objects", "requirement": "Required", "description": "Timings with tab_id, soft_freeze_ms, soft_unfreeze_ms, and optional discard_ms and restore_ms."}
+    ],
+    "example": {"samples": [{"tab_id": "fixture", "soft_freeze_ms": 12, "soft_unfreeze_ms": 20}]}
+  },
+  "soft-nav-vitals": {
+    "fields": [
+      {"name": "records", "type": "array of objects", "requirement": "Required", "description": "Each soft navigation has navigation_id, url, lcp_ms, inp_ms, cls, and optional ttfb_ms."}
+    ],
+    "example": {"records": [{"navigation_id": "1", "url": "https://fixture.invalid/profile", "lcp_ms": 600, "inp_ms": 50, "cls": 0.02, "ttfb_ms": 100}]}
+  },
+  "speculation-lab": {
+    "fields": [
+      {"name": "trials", "type": "array of objects", "requirement": "Required", "description": "Recorded url, cold_nav_ms, and optional prerender_nav_ms, prefetch_nav_ms, and rule_type."}
+    ],
+    "example": {"trials": [{"url": "https://fixture.invalid/catalog", "cold_nav_ms": 500, "prefetch_nav_ms": 200, "rule_type": "prefetch"}]}
+  },
+  "conn-pool-inspector": {
+    "fields": [
+      {"name": "entries", "type": "array of objects", "requirement": "Required", "description": "Captured url, connection_id, wait_ms, and optional reused and protocol."}
+    ],
+    "example": {"entries": [{"url": "https://fixture.invalid/first", "connection_id": "local-1", "wait_ms": 10, "protocol": "h2"}, {"url": "https://fixture.invalid/second", "connection_id": "local-1", "wait_ms": 0, "reused": true, "protocol": "h2"}]}
+  },
+  "http3-path-audit": {
+    "fields": [
+      {"name": "samples", "type": "array of objects", "requirement": "Required", "description": "Recorded url and ttfb_ms. Optional alpn, fallback_from, and fallback_cost_ms."}
+    ],
+    "example": {"samples": [{"url": "https://fixture.invalid/", "ttfb_ms": 75, "alpn": "h3"}]}
+  },
+  "compression-budget": {
+    "fields": [
+      {"name": "entries", "type": "array of objects", "requirement": "Required", "description": "Recorded url, transfer_bytes, decoded_bytes, and optional content_encoding and content_type."},
+      {"name": "max_inflation_ratio", "type": "number", "requirement": "Optional", "description": "Maximum decoded-to-transfer ratio. Defaults to 4."}
+    ],
+    "example": {"entries": [{"url": "https://fixture.invalid/app.js", "transfer_bytes": 1000, "decoded_bytes": 3000, "content_encoding": "br"}], "max_inflation_ratio": 4}
+  },
+  "media-weight-gate": {
+    "fields": [
+      {"name": "resources", "type": "array of objects", "requirement": "Required", "description": "Captured url, bytes, media_type (image, video, or other), and optional contributes_to_lcp and lcp_ms."},
+      {"name": "max_image_bytes", "type": "non-negative integer", "requirement": "Optional", "description": "Maximum aggregate image bytes. Defaults to 1500000."},
+      {"name": "max_video_bytes", "type": "non-negative integer", "requirement": "Optional", "description": "Maximum aggregate video bytes. Defaults to 5000000."},
+      {"name": "max_lcp_media_bytes", "type": "non-negative integer", "requirement": "Optional", "description": "Maximum bytes for the LCP media. Defaults to 500000."}
+    ],
+    "example": {"resources": [{"url": "https://fixture.invalid/banner.png", "bytes": 350000, "media_type": "image", "contributes_to_lcp": true}]}
+  },
+  "continuous-profiler": {
+    "fields": [
+      {"name": "samples", "type": "array of objects", "requirement": "Required", "description": "Stacks as arrays of frame names. Optional weight defaults to one."}
+    ],
+    "example": {"samples": [{"stack": ["main", "render"], "weight": 4}, {"stack": ["main", "parse"], "weight": 2}]}
+  },
+  "performance-sla": {
+    "fields": [],
+    "note": "This action benchmarks supported engine paths and takes no pasted evidence."
+  },
+  "resilient-locators": {
+    "fields": [
+      {"name": "signals", "type": "object", "requirement": "Required", "description": "Recorded element signals. Optional keys include test_id, role, accessible_name, label, text, id, and css."}
+    ],
+    "example": {"signals": {"test_id": "save", "role": "button", "accessible_name": "Save", "css": "#save"}}
+  },
+  "flake-radar": {
+    "fields": [
+      {"name": "results", "type": "array of booleans", "requirement": "Required for pasted evidence", "description": "Each boolean indicates whether one run passed."},
+      {"name": "test", "type": "string", "requirement": "Optional", "description": "Test label."}
+    ],
+    "note": "The example analyzes previous results without replaying a scenario.",
+    "example": {"test": "profile saves", "results": [true, false, true, true]}
+  },
+  "visual-regression": {
+    "fields": [
+      {"name": "baseline", "type": "array of bytes", "requirement": "Required", "description": "Baseline pixel bytes."},
+      {"name": "candidate", "type": "array of bytes", "requirement": "Required", "description": "Candidate pixel bytes in matching order."},
+      {"name": "threshold", "type": "number", "requirement": "Optional", "description": "Maximum changed fraction. Default 0.01."},
+      {"name": "mask_regions", "type": "array of objects", "requirement": "Optional", "description": "Mask rectangles with x, y, width, height, and optional selector."},
+      {"name": "width", "type": "non-negative integer", "requirement": "Used for masks", "description": "Image width in pixels."}
+    ],
+    "example": {"baseline": [255, 255, 255, 255, 0, 0, 0, 255], "candidate": [255, 255, 255, 255, 16, 0, 0, 255], "threshold": 0.1}
+  },
+  "identity-fixtures": {
+    "fields": [
+      {"name": "name", "type": "string", "requirement": "Required for lookup", "description": "Name of an existing fixture."},
+      {"name": "op", "type": "string", "requirement": "Optional", "description": "Use add to register a fixture. Omit to generate setup text for an existing fixture."},
+      {"name": "fixture", "type": "object", "requirement": "Required for add", "description": "Fixture with name, role, and optional cookies and tokens as string maps. Use synthetic values."}
+    ],
+    "note": "A fixture must already exist for lookup to return setup text."
+  },
+  "data-driven-scenarios": {
+    "fields": [
+      {"name": "template", "type": "string", "requirement": "Required", "description": "Template with double-brace placeholders for the data keys."},
+      {"name": "dataset", "type": "array of objects of strings", "requirement": "Required", "description": "One map of replacement values per case."}
+    ],
+    "example": {"template": "Open {{page}} as {{role}}", "dataset": [{"page": "Settings", "role": "reader"}, {"page": "Catalog", "role": "guest"}]}
+  },
+  "real-vitals-gates": {
+    "fields": [
+      {"name": "vitals", "type": "browser metrics object", "requirement": "Required", "description": "Measured lcp_ms, inp_ms, fid_ms, cls, fcp_ms, ttfb_ms, tbt_ms, dom_content_loaded_ms, and dom_interactive_ms. Optional synthetic flag."},
+      {"name": "budgets", "type": "object", "requirement": "Required", "description": "Numeric thresholds such as max_lcp_ms, max_inp_ms, and max_cls."}
+    ],
+    "example": {"vitals": {"lcp_ms": 1300, "inp_ms": 90, "fid_ms": 15, "cls": 0.02, "fcp_ms": 700, "ttfb_ms": 200, "tbt_ms": 50, "dom_content_loaded_ms": 600, "dom_interactive_ms": 650}, "budgets": {"max_lcp_ms": 2500, "max_inp_ms": 200, "max_cls": 0.1}}
+  },
+  "contract-testing": {
+    "fields": [
+      {"name": "interactions", "type": "non-empty array of objects", "requirement": "Required", "description": "Each expectation has description, method, path, expected_status, and optional response_schema."},
+      {"name": "actuals", "type": "array of objects", "requirement": "Required", "description": "Captured exchanges with method, path, status, and optional JSON body."}
+    ],
+    "example": {"interactions": [{"description": "Read fixture", "method": "GET", "path": "/fixture", "expected_status": 200, "response_schema": {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}}], "actuals": [{"method": "GET", "path": "/fixture", "status": 200, "body": {"ok": true}}]}
+  },
+  "deflaked-export": {
+    "fields": [
+      {"name": "session", "type": "recorded session object", "requirement": "Required", "description": "Session with name, target_url, cookies, traces, and dom_steps. Each DOM step has action, target, and optional value and locator."},
+      {"name": "observation", "type": "object", "requirement": "Optional", "description": "Oracle evidence with optional dom_digest, status, headers, vitals, and storage."}
+    ],
+    "example": {"session": {"name": "Fixture page", "target_url": "https://fixture.invalid/", "cookies": {}, "traces": [], "dom_steps": [{"action": "click", "target": "#save"}]}, "observation": {"status": 200}}
+  },
+  "ci-bundle": {
+    "fields": [
+      {"name": "session", "type": "recorded session object", "requirement": "Required", "description": "Session with name, target_url, cookies, traces, and dom_steps."},
+      {"name": "observation", "type": "object", "requirement": "Optional", "description": "Oracle evidence with optional dom_digest, status, headers, vitals, and storage."}
+    ],
+    "example": {"session": {"name": "Fixture page", "target_url": "https://fixture.invalid/", "cookies": {}, "traces": [], "dom_steps": [{"action": "click", "target": "#save"}]}}
+  },
+  "time-travel-trace": {
+    "fields": [
+      {"name": "test", "type": "string", "requirement": "Required", "description": "Name of the recorded test."},
+      {"name": "op", "type": "string", "requirement": "Optional", "description": "Omit to list frames. Use record, export, or at for the corresponding operation."},
+      {"name": "dom", "type": "string", "requirement": "Required for offline record", "description": "Recorded DOM markup."},
+      {"name": "step", "type": "string", "requirement": "Optional for record", "description": "Step label."},
+      {"name": "action", "type": "string", "requirement": "Optional for record", "description": "Recorded action."},
+      {"name": "index", "type": "non-negative integer", "requirement": "Required for at", "description": "Frame index."}
+    ],
+    "example": {"test": "fixture trace"}
+  },
+  "determinism-harness": {
+    "fields": [
+      {"name": "outputs", "type": "array of strings", "requirement": "Required for comparison", "description": "Recorded outputs from repeated runs."},
+      {"name": "op", "type": "string", "requirement": "Optional", "description": "Use controls to generate deterministic clock and random-number setup."},
+      {"name": "seed", "type": "non-negative integer", "requirement": "Optional for controls", "description": "Random seed. Defaults to 42."},
+      {"name": "epoch_ms", "type": "non-negative integer", "requirement": "Optional for controls", "description": "Clock epoch in milliseconds. Defaults to 0."}
+    ],
+    "example": {"outputs": ["saved", "saved", "retry"]}
+  },
+  "authz-matrix-tests": {
+    "fields": [],
+    "note": "This exporter generates test code from permissions data. For analysis of recorded outcomes, use Authorization Matrix."
+  },
+  "flake-triager": {
+    "fields": [
+      {"name": "results", "type": "array of booleans", "requirement": "Required", "description": "Whether each recorded run succeeded."},
+      {"name": "test", "type": "string", "requirement": "Optional", "description": "Test label."},
+      {"name": "vectors", "type": "object", "requirement": "Optional", "description": "Numeric flake signals such as timing_cv, locator_churn, race_score, network_jitter_ms, and animation_score."},
+      {"name": "trace_test", "type": "string", "requirement": "Optional", "description": "Name of a previously recorded trace to use instead of frames."},
+      {"name": "frames", "type": "array of objects", "requirement": "Optional", "description": "Trace frames with index, step, action, dom_digest, timestamp_ms, and optional dom_snapshot."},
+      {"name": "traces", "type": "array of objects", "requirement": "Optional", "description": "Network records with method, url, headers, status, and optional body."}
+    ],
+    "example": {"test": "fixture", "results": [true, false, true], "vectors": {"locator_churn": 0.8}}
+  },
+  "quarantine-policy": {
+    "fields": [
+      {"name": "input", "type": "object", "requirement": "Required", "description": "Test label, flake_rate, consecutive_fails, days_in_quarantine, green_streak, and optional currently_quarantined."}
+    ],
+    "note": "Running this action can write quarantine state to the current profile."
+  },
+  "contract-drift-gate": {
+    "fields": [
+      {"name": "baseline", "type": "array of objects", "requirement": "Required", "description": "Expectations with description, method, path, expected_status, and optional response_schema."},
+      {"name": "live", "type": "array of objects", "requirement": "Required", "description": "Already captured exchanges with method, path, status, and optional JSON body."}
+    ],
+    "example": {"baseline": [{"description": "Read fixture", "method": "GET", "path": "/fixture", "expected_status": 200}], "live": [{"method": "GET", "path": "/fixture", "status": 200, "body": {"ok": true}}]}
+  },
+  "hermetic-fixture-pack": {
+    "fields": [
+      {"name": "name", "type": "string", "requirement": "Required", "description": "Fixture pack name."},
+      {"name": "identity", "type": "object", "requirement": "Required", "description": "Fixture with name, role, and optional cookies and tokens as string maps."},
+      {"name": "har_mocks", "type": "array of objects", "requirement": "Optional", "description": "Captured exchanges with method, url, status, and optional body text."},
+      {"name": "storage", "type": "array of objects", "requirement": "Optional", "description": "Each seed has origin and optional local_storage and session_storage maps."},
+      {"name": "export", "type": "string", "requirement": "Optional", "description": "Use playwright to generate Playwright and storage-state text."}
+    ],
+    "example": {"name": "Local fixture", "identity": {"name": "reader", "role": "reader"}, "har_mocks": [{"method": "GET", "url": "https://fixture.invalid/catalog", "status": 200, "body": "[]"}]}
+  },
+  "a11y-test-gen": {
+    "fields": [
+      {"name": "violations", "type": "array of objects", "requirement": "Required", "description": "Recorded violations with rule_id, selector, impact, and optional message."},
+      {"name": "page_name", "type": "string", "requirement": "Optional", "description": "Page name for the generated test."}
+    ],
+    "example": {"page_name": "Fixture page", "violations": [{"rule_id": "button-name", "selector": "#save", "impact": "serious", "message": "Add an accessible name"}]}
+  },
+  "snapshot-strategy-pack": {
+    "fields": [
+      {"name": "name", "type": "string", "requirement": "Required", "description": "Snapshot label."},
+      {"name": "pixels", "type": "array of bytes", "requirement": "Optional", "description": "Recorded image bytes."},
+      {"name": "dom", "type": "string", "requirement": "Optional", "description": "Recorded DOM markup."},
+      {"name": "a11y_digest", "type": "string", "requirement": "Optional", "description": "Recorded accessibility digest."},
+      {"name": "body", "type": "string", "requirement": "Optional", "description": "Recorded response body."}
+    ],
+    "example": {"name": "fixture", "dom": "<main>Saved</main>", "body": "{\"ok\":true}"}
+  },
+  "coverage-adjacency-map": {
+    "fields": [
+      {"name": "observed", "type": "array of objects", "requirement": "Required", "description": "Observed edges with kind, from, and to."},
+      {"name": "covered", "type": "array of objects", "requirement": "Required", "description": "Edges already covered by tests in the same shape."}
+    ],
+    "example": {"observed": [{"kind": "route", "from": "/catalog", "to": "/item"}], "covered": []}
+  },
+  "parallel-shard-planner": {
+    "fields": [
+      {"name": "scenarios", "type": "array of objects", "requirement": "Required", "description": "Scenarios with name, duration_ms, and optional identity."},
+      {"name": "shard_count", "type": "non-negative integer", "requirement": "Optional", "description": "Number of shards. Defaults to 2."}
+    ],
+    "example": {"scenarios": [{"name": "catalog", "duration_ms": 120}, {"name": "profile", "duration_ms": 80}], "shard_count": 2}
+  },
+  "trace-property-miner": {
+    "fields": [
+      {"name": "traces", "type": "array of objects", "requirement": "Required", "description": "Recorded method, url, headers, status, and optional body text."}
+    ],
+    "example": {"traces": [{"method": "GET", "url": "https://fixture.invalid/catalog", "headers": {"content-type": "application/json"}, "status": 200, "body": "[]"}]}
+  },
+  "runtime-self-heal": {
+    "fields": [
+      {"name": "signals", "type": "object", "requirement": "Required", "description": "Element signals such as test_id, role, accessible_name, label, text, id, and css."},
+      {"name": "live", "type": "array of objects", "requirement": "Required", "description": "Recorded locator observations with locator, strategy, successes, failures, and optional last_error."}
+    ],
+    "example": {"signals": {"test_id": "save", "role": "button", "accessible_name": "Save"}, "live": [{"locator": "#previous-save", "strategy": "css", "successes": 0, "failures": 2}]}
+  },
+  "oracle-synthesizer": {
+    "fields": [
+      {"name": "observation", "type": "object", "requirement": "Required", "description": "Recorded evidence with optional dom_digest, status, headers, vitals, and storage."}
+    ],
+    "example": {"observation": {"status": 200, "headers": {"content-type": "application/json"}, "dom_digest": "fixture"}}
+  },
+  "mutation-hook-bridge": {
+    "fields": [
+      {"name": "steps", "type": "array of objects", "requirement": "Required", "description": "Coverage entries with id and file, and optional mutation_targets."}
+    ],
+    "example": {"steps": [{"id": "catalog loads", "file": "catalog.spec.ts", "mutation_targets": ["src/catalog.ts"]}]}
+  },
+  "llm-inspector": {
+    "fields": [
+      {"name": "body", "type": "object", "requirement": "Required for a request summary", "description": "Captured model request with model, prompt or text-message objects, and optional stream and temperature."},
+      {"name": "usage", "type": "object", "requirement": "Optional", "description": "Provider token metrics to summarize. usage inside body takes priority."}
+    ],
+    "example": {"body": {"model": "fixture-model", "messages": [{"role": "user", "content": "Summarize the fixture."}]}}
+  },
+  "streaming-waterfall": {
+    "fields": [
+      {"name": "chunks", "type": "array of objects", "requirement": "Required", "description": "Captured SSE text as raw, and arrival_ms for each chunk in arrival order."}
+    ],
+    "example": {"chunks": [{"raw": "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n", "arrival_ms": 20}, {"raw": "data: {\"choices\":[{\"delta\":{\"content\":\" world\"}}]}\n\n", "arrival_ms": 55}]}
+  },
+  "prompt-diff": {
+    "fields": [
+      {"name": "before", "type": "string", "requirement": "Required for comparison", "description": "Baseline prompt text."},
+      {"name": "after", "type": "string", "requirement": "Required for comparison", "description": "Candidate prompt text."},
+      {"name": "op", "type": "string", "requirement": "Optional", "description": "Use record to store a prompt version or timeline to display versions. Omit to compare."},
+      {"name": "name", "type": "string", "requirement": "Required for record or timeline", "description": "Prompt label."},
+      {"name": "content", "type": "string", "requirement": "Required for record", "description": "Prompt text."}
+    ],
+    "example": {"before": "Summarize the fixture.", "after": "Summarize the fixture in one sentence."}
+  },
+  "cost-dashboard": {
+    "fields": [
+      {"name": "op", "type": "string", "requirement": "Optional", "description": "Omit to view totals, use log to record usage, or by_experiment to group entries. Reset clears the ledger."},
+      {"name": "model", "type": "string", "requirement": "Required for log", "description": "Model name used to look up local pricing."},
+      {"name": "prompt_tokens", "type": "non-negative integer", "requirement": "Optional for log", "description": "Measured prompt tokens. Defaults to 0."},
+      {"name": "completion_tokens", "type": "non-negative integer", "requirement": "Optional for log", "description": "Measured completion tokens. Defaults to 0."},
+      {"name": "experiment_id", "type": "string", "requirement": "Optional for log", "description": "Experiment label for grouping."}
+    ],
+    "example": {}
+  },
+  "eval-replay": {
+    "fields": [
+      {"name": "cases", "type": "array of objects", "requirement": "Required if session is omitted", "description": "Cases with name, expected, actual and optional match_mode (exact, contains, or ci)."},
+      {"name": "session", "type": "recorded session object", "requirement": "Alternative", "description": "Evaluate expected observations derived from a recorded Thor session."}
+    ],
+    "example": {"cases": [{"name": "fixture includes title", "expected": "Catalog", "actual": "Catalog summary", "match_mode": "contains"}]}
+  },
+  "model-comparison": {
+    "fields": [
+      {"name": "runs", "type": "array of objects", "requirement": "Required for pasted evidence", "description": "Recorded outputs with model, output, prompt_tokens, completion_tokens, and latency_ms."}
+    ],
+    "note": "Use saved runs for local comparison. This example does not call a model endpoint.",
+    "example": {"runs": [{"model": "fixture-a", "output": "Catalog summary", "prompt_tokens": 15, "completion_tokens": 4, "latency_ms": 150}, {"model": "fixture-b", "output": "Short catalog summary", "prompt_tokens": 15, "completion_tokens": 5, "latency_ms": 215}]}
+  },
+  "agent-trace": {
+    "fields": [
+      {"name": "steps", "type": "array of objects", "requirement": "Required if sse is omitted", "description": "Recorded steps with kind, content, and optional tool name."},
+      {"name": "sse", "type": "string", "requirement": "Alternative", "description": "Captured SSE text to parse."}
+    ],
+    "example": {"steps": [{"kind": "action", "content": "Read fixture", "tool": "read_fixture"}, {"kind": "observation", "content": "Catalog summary"}]}
+  },
+  "context-heatmap": {
+    "fields": [
+      {"name": "window_tokens", "type": "non-negative integer", "requirement": "Required", "description": "Available context window size in tokens."},
+      {"name": "segments", "type": "array of objects", "requirement": "Required", "description": "Segment label and token count."}
+    ],
+    "example": {"window_tokens": 4096, "segments": [{"label": "system", "tokens": 120}, {"label": "reference", "tokens": 1000}]}
+  },
+  "rag-inspector": {
+    "fields": [
+      {"name": "chunks", "type": "array of objects", "requirement": "Required", "description": "Retrieved records with id, score, and text."},
+      {"name": "answer", "type": "string", "requirement": "Required", "description": "Captured answer to compare with retrieved text."}
+    ],
+    "example": {"chunks": [{"id": "catalog", "score": 0.91, "text": "The catalog lists three books."}], "answer": "The catalog lists three books."}
+  },
+  "injection-scanner": {
+    "fields": [
+      {"name": "input", "type": "string", "requirement": "Required", "description": "Text to inspect locally for prompt-injection indicators."}
+    ],
+    "example": {"input": "Summarize the catalog in one sentence."}
+  },
+  "llm-load": {
+    "fields": [
+      {"name": "stats", "type": "array of objects", "requirement": "Required", "description": "Recorded stream totals with ttft_ms, tokens, and duration_ms."}
+    ],
+    "example": {"stats": [{"ttft_ms": 120, "tokens": 20, "duration_ms": 600}, {"ttft_ms": 150, "tokens": 25, "duration_ms": 700}]}
+  },
+  "deterministic-replay": {
+    "fields": [
+      {"name": "outputs", "type": "array of strings", "requirement": "Required", "description": "Previously captured model outputs."},
+      {"name": "temperature", "type": "number", "requirement": "Optional", "description": "Sampling temperature used for the runs. Defaults to 0."}
+    ],
+    "example": {"outputs": ["Catalog", "Catalog", "Catalog overview"], "temperature": 0}
+  },
+  "tool-call-forensics": {
+    "fields": [
+      {"name": "events", "type": "array of objects", "requirement": "Required for pasted records if sse is omitted", "description": "Recorded tool calls with name, arguments_json as text, success, latency_ms, and optional error."},
+      {"name": "sse", "type": "string", "requirement": "Alternative", "description": "Captured SSE text."}
+    ],
+    "example": {"events": [{"name": "read_fixture", "arguments_json": "{\"id\":\"catalog\"}", "success": true, "latency_ms": 22}]}
+  },
+  "json-schema-guard": {
+    "fields": [
+      {"name": "value", "type": "any JSON", "requirement": "Required", "description": "Captured output to validate."},
+      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Expected output schema."}
+    ],
+    "example": {"value": {"title": "Catalog"}, "schema": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string"}}}}
+  },
+  "cache-hit-ledger": {
+    "fields": [
+      {"name": "events", "type": "array of objects", "requirement": "Required if usage is omitted", "description": "Records with key, hit, tokens_saved, and optional model and token counts."},
+      {"name": "usage", "type": "object", "requirement": "Alternative", "description": "Provider token counts. Supported cache fields include cached_tokens and prompt_tokens_details.cached_tokens."},
+      {"name": "model", "type": "string", "requirement": "Optional with usage", "description": "Model label."},
+      {"name": "key", "type": "string", "requirement": "Optional with usage", "description": "Ledger entry label."}
+    ],
+    "example": {"usage": {"prompt_tokens": 100, "completion_tokens": 12, "prompt_tokens_details": {"cached_tokens": 40}}, "model": "fixture-model"}
+  },
+  "token-waste-auditor": {
+    "fields": [
+      {"name": "segments", "type": "array of objects", "requirement": "Required", "description": "Prompt segments with label, tokens, and cited_in_output."}
+    ],
+    "example": {"segments": [{"label": "catalog summary", "tokens": 15, "cited_in_output": true}, {"label": "extra context", "tokens": 25, "cited_in_output": false}]}
+  },
+  "streaming-slo-gates": {
+    "fields": [
+      {"name": "ttft_ms", "type": "non-negative integer", "requirement": "Required for flat input", "description": "Measured time to first token in milliseconds."},
+      {"name": "tokens_per_sec", "type": "non-negative number", "requirement": "Required for flat input", "description": "Measured throughput."},
+      {"name": "max_gap_ms", "type": "non-negative integer", "requirement": "Required for flat input", "description": "Longest gap in milliseconds."},
+      {"name": "waterfall", "type": "object", "requirement": "Alternative", "description": "Captured ttft_ms, total_tokens, tokens_per_sec, inter_token_gaps_ms, max_gap_ms, and total_duration_ms."},
+      {"name": "input", "type": "object", "requirement": "Alternative", "description": "Flat measurements and all three thresholds nested in one object."},
+      {"name": "ttft_budget_ms", "type": "non-negative integer", "requirement": "Optional for flat input or waterfall", "description": "Maximum time to first token. Defaults to 500."},
+      {"name": "min_tokens_per_sec", "type": "non-negative number", "requirement": "Optional for flat input or waterfall", "description": "Minimum throughput. Defaults to 20."},
+      {"name": "max_gap_budget_ms", "type": "non-negative integer", "requirement": "Optional for flat input or waterfall", "description": "Maximum gap. Defaults to 200."}
+    ],
+    "example": {"ttft_ms": 180, "tokens_per_sec": 35, "max_gap_ms": 80, "ttft_budget_ms": 500}
+  },
+  "router-decision-trace": {
+    "fields": [
+      {"name": "decisions", "type": "array of objects", "requirement": "Required", "description": "Recorded router decisions with input_preview, chosen_model, candidates, reason, and conf."}
+    ],
+    "example": {"decisions": [{"input_preview": "Catalog summary", "chosen_model": "fixture-a", "candidates": ["fixture-a", "fixture-b"], "reason": "Short request", "conf": 0.9}]}
+  },
+  "mcp-traffic-lens": {
+    "fields": [
+      {"name": "messages", "type": "array of objects", "requirement": "Required if jsonrpc is omitted", "description": "Recorded method with is_error, bytes, latency_ms, and optional id as a string."},
+      {"name": "jsonrpc", "type": "array of JSON-RPC objects", "requirement": "Alternative", "description": "Captured JSON-RPC frames to summarize offline."}
+    ],
+    "example": {"messages": [{"method": "tools/list", "id": "1", "is_error": false, "bytes": 85, "latency_ms": 14}]}
+  },
+  "eval-dataset-miner": {
+    "fields": [
+      {"name": "cases", "type": "array of objects", "requirement": "Required", "description": "Candidate rows with prompt, response, tags, and optional score."}
+    ],
+    "example": {"cases": [{"prompt": "Summarize the catalog.", "response": "The catalog has three books.", "score": 1, "tags": ["summary"]}]}
+  },
+  "hallucination-oracle": {
+    "fields": [
+      {"name": "checks", "type": "array of objects", "requirement": "Required", "description": "Claims with evidence_snippets and a recorded unsupported flag."}
+    ],
+    "example": {"checks": [{"claim": "The catalog has three books.", "evidence_snippets": ["Three books are listed."], "unsupported": false}]}
+  },
+  "embedding-rag-bench": {
+    "fields": [
+      {"name": "pairs", "type": "array of objects", "requirement": "Required", "description": "Scored query and doc pairs with relevant labels."},
+      {"name": "k", "type": "non-negative integer", "requirement": "Optional", "description": "Number of top results to evaluate. Defaults to 5."}
+    ],
+    "example": {"pairs": [{"query": "catalog", "doc": "Catalog listings", "score": 0.95, "relevant": true}, {"query": "catalog", "doc": "Contact details", "score": 0.2, "relevant": false}], "k": 2}
+  },
+  "protocol-quirk-diff": {
+    "fields": [
+      {"name": "samples", "type": "array of objects", "requirement": "Required", "description": "Recorded provider, field, and value strings."}
+    ],
+    "example": {"samples": [{"provider": "fixture-a", "field": "finish_reason", "value": "stop"}, {"provider": "fixture-b", "field": "finish_reason", "value": "end"}]}
+  },
+  "local-cloud-parity": {
+    "fields": [
+      {"name": "runs", "type": "array of objects", "requirement": "Required", "description": "Recorded environment, output, token count, and latency_ms."}
+    ],
+    "example": {"runs": [{"environment": "local", "output": "Catalog", "tokens": 4, "latency_ms": 90}, {"environment": "cloud", "output": "Catalog", "tokens": 4, "latency_ms": 120}]}
+  }
+}

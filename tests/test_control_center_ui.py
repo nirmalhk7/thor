@@ -1,6 +1,7 @@
 """Embedded UI smoke tests. Run with Python Playwright and THOR_TEST_CHROMIUM set."""
 
 import functools
+import json
 import os
 import threading
 import unittest
@@ -21,6 +22,8 @@ class ControlCenterUiTests(unittest.TestCase):
 
         cls.expect = staticmethod(expect)
         root = Path(__file__).resolve().parents[1] / "src" / "workbench"
+        inputs = json.loads((root / "feature_inputs.json").read_text(encoding="utf-8"))
+        cls.inputs = {slug: inputs[slug] for slug in ("css-cascade", "performance-sla")}
         server = ThreadingHTTPServer(
             ("127.0.0.1", 0), functools.partial(QuietHandler, directory=root)
         )
@@ -40,13 +43,16 @@ class ControlCenterUiTests(unittest.TestCase):
         self.addCleanup(self.page.close)
         self.page.add_init_script(
             """
+            window.inputContracts = %s;
             window.invocations = [];
             window.cefQuery = ({request, onSuccess, onFailure}) => {
                 const command = JSON.parse(request);
                 if (command.command === "feature_list") {
                     onSuccess(JSON.stringify([
-                        {name:"First tool", slug:"first", category:"QA", enabled:true, status:"Ready"},
-                        {name:"Second tool", slug:"second", category:"QA", enabled:true, status:"Ready"}
+                        {name:"First tool", slug:"first", category:"QA", enabled:true, status:"Ready",
+                         input:window.inputContracts["css-cascade"]},
+                        {name:"Second tool", slug:"second", category:"QA", enabled:true, status:"Ready",
+                         input:window.inputContracts["performance-sla"]}
                     ]));
                     return;
                 }
@@ -55,7 +61,7 @@ class ControlCenterUiTests(unittest.TestCase):
                     ? onSuccess(JSON.stringify({origin: command.slug, payload: command.payload}))
                     : onFailure(-1, "First tool failed");
             };
-            """
+            """ % json.dumps(self.inputs)
         )
         self.page.goto(self.url)
 
@@ -153,3 +159,31 @@ class ControlCenterUiTests(unittest.TestCase):
         first.click()
         self.expect(payload).to_have_value('{"editedAgain":true}')
         self.expect(result).to_be_empty()
+
+    def test_feature_contract_loads_example_only_on_request(self):
+        payload = self.page.get_by_label("Input JSON")
+        contract = self.page.locator("#feature-input-contract")
+        self.expect(contract).to_be_hidden()
+        self.pick("First tool").click()
+        self.expect(contract.locator("dt")).to_have_text("declarations · array of objects · Required")
+        self.expect(contract.locator("dd")).to_contain_text("Optional important")
+        self.expect(payload).to_have_value("{}")
+        payload.fill('{"draft":true}')
+        contract.get_by_text("Local example", exact=True).click()
+        load = contract.get_by_role("button", name="Replace input with local example")
+        self.expect(load).to_be_visible()
+        self.expect(payload).to_have_value('{"draft":true}')
+        load.click()
+        self.expect(payload).to_be_focused()
+        example = self.inputs["css-cascade"]["example"]
+        self.assertEqual(json.loads(payload.input_value()), example)
+        self.assertEqual(self.page.evaluate("window.invocations"), [])
+        self.page.get_by_role("button", name="Run feature").click()
+        self.assertEqual(self.page.evaluate("window.invocations"), [
+            {"command": "feature_invoke", "slug": "first", "payload": example},
+        ])
+
+        self.page.evaluate("location.hash = 'second'")
+        self.expect(contract).to_contain_text("takes no pasted evidence")
+        self.expect(contract.locator("dt")).to_have_count(0)
+        self.expect(contract.get_by_text("Local example", exact=True)).to_be_hidden()

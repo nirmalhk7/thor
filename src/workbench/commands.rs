@@ -83,7 +83,7 @@ impl<'a> Workbench<'a> {
         match command {
             WorkbenchCommand::AiInspectRequest { body } => super::ai::inspect_request(body),
             WorkbenchCommand::FeatureList => {
-                encode(crate::AppState::global().features().status_report())
+                super::feature_inputs::list(crate::AppState::global().features())
             }
             WorkbenchCommand::FeatureInvoke { slug, payload } => {
                 if payload.get("from_active_tab").and_then(Value::as_bool) == Some(true) {

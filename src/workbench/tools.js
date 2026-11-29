@@ -47,6 +47,36 @@ function renderList() {
   syncSelection();
 }
 
+function updateExampleButton() {
+  const input = $("feature-payload").value.trim();
+  $("feature-load-example").textContent = !input || input === "{}"
+    ? "Load local example" : "Replace input with local example";
+}
+
+function renderInputContract(contract) {
+  $("feature-input-contract").hidden = !contract;
+  const fields = $("feature-input-fields");
+  fields.replaceChildren();
+  if (!contract) return;
+  const note = $("feature-input-note");
+  note.hidden = !contract.note;
+  note.textContent = contract.note ?? "";
+  for (const field of contract.fields) {
+    const term = document.createElement("dt");
+    const name = document.createElement("code");
+    name.textContent = field.name;
+    term.append(name, ` · ${field.type} · ${field.requirement}`);
+    const description = document.createElement("dd");
+    description.textContent = field.description;
+    fields.append(term, description);
+  }
+  const example = $("feature-input-example");
+  example.hidden = !contract.example;
+  example.open = false;
+  $("feature-example-json").textContent = contract.example ? JSON.stringify(contract.example, null, 2) : "";
+  updateExampleButton();
+}
+
 function selectFeature(feature) {
   if (selected?.slug === feature?.slug) return;
   if (selected) drafts.set(selected.slug, {
@@ -60,16 +90,26 @@ function selectFeature(feature) {
   const draft = drafts.get(feature?.slug);
   $("feature-payload").value = draft?.payload ?? "{}";
   $("feature-result").textContent = draft?.result ?? "";
+  renderInputContract(feature?.input);
   status(draft?.result && !busy ? "Complete" : readyStatus());
   // Keep the focused choice in the DOM instead of rebuilding the sidebar.
   syncSelection();
 }
 
 $("feature-search").addEventListener("input", renderList);
-$("feature-payload").addEventListener("input", () => {
+function inputChanged() {
   selectionRevision += 1;
   $("feature-result").textContent = "";
   status(readyStatus());
+  updateExampleButton();
+}
+$("feature-payload").addEventListener("input", inputChanged);
+$("feature-load-example").addEventListener("click", () => {
+  const example = selected?.input?.example;
+  if (!example) return;
+  $("feature-payload").value = JSON.stringify(example, null, 2);
+  inputChanged();
+  $("feature-payload").focus();
 });
 $("feature-form").addEventListener("submit", async event => {
   event.preventDefault();

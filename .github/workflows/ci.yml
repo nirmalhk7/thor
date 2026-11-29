@@ -30,6 +30,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p test_repository_structure.py
           python3 scripts/check_structure.py
+          python3 scripts/feature_catalog.py --check
       - name: Test updater packaging
         run: python3 -m unittest discover -s tests -p test_sparkle_updates.py
       - name: Test update signing with disposable keys
