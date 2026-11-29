@@ -313,6 +313,27 @@ async fn ai_request_inspector_reports_local_summary_without_persisting_the_promp
         .unwrap();
     assert_eq!(completion["prompt_tokens"], 3);
     assert_eq!(completion["message_count"], 1);
+    for content in [
+        json!("Say hello."),
+        json!([{"type": "text", "text": "Say hello."}]),
+        json!([{"type": "text", "text": "Say "}, {"type": "text", "text": "hello."}]),
+    ] {
+        let result = workbench.execute(WorkbenchCommand::AiInspectRequest {
+            body: json!({"model": "fixture", "messages": [{"role": "user", "content": content}]}),
+        }).await.unwrap();
+        assert_eq!(result["message_count"], 1);
+        assert_eq!(result["roles"], json!(["user"]));
+        assert_eq!(result["prompt_tokens"], 3);
+    }
+    for unsupported in [
+        json!({"type": "image_url", "text": "ignore"}),
+        json!({"type": "text", "text": 42}),
+    ] {
+        let error = workbench.execute(WorkbenchCommand::AiInspectRequest {
+            body: json!({"model": "fixture", "messages": [{"role": "user", "content": [{"type": "text", "text": "Say hello."}, unsupported]}]}),
+        }).await.unwrap_err();
+        assert!(error.contains("Content part 2"));
+    }
     drop(store);
     let _ = std::fs::remove_file(path);
 }

@@ -8,7 +8,7 @@
   <form id="request-form">
     <label for="request-body">Request body (JSON)</label>
     <textarea id="request-body" aria-describedby="request-help" required spellcheck="false" placeholder='{"model":"example-model","messages":[{"role":"user","content":"Summarize this."}]}'></textarea>
-    <p id="request-help" class="input-note">Paste a text prompt or chat request body without credentials. Token counts are estimates.</p>
+    <p id="request-help" class="input-note">Paste a text prompt or chat request body without credentials. Chat messages accept strings or arrays of text parts. Thor joins text parts in order and rejects requests with unsupported parts. Token counts are estimates.</p>
     <button class="analyze" id="inspect" type="submit">Inspect request</button>
   </form>
   <section aria-labelledby="result-title">

@@ -17,11 +17,18 @@ pub(super) fn inspect_call(request: Value) -> Result<Value, String> {
     {
         return Err("Paste one JSON-RPC 2.0 eth_call request. Transaction and signing requests are not supported.".into());
     }
-    let call = request["params"]
+    let params = request["params"]
         .as_array()
-        .and_then(|params| params.first())
+        .ok_or("The first eth_call parameter must be a call object.")?;
+    let call = params
+        .first()
         .and_then(Value::as_object)
         .ok_or("The first eth_call parameter must be a call object.")?;
+    let block_reference = match params.get(1) {
+        None => &Value::Null,
+        Some(value @ (Value::String(_) | Value::Object(_))) => value,
+        Some(_) => return Err("The second eth_call parameter must be a block tag, hex block number, or block reference object.".into()),
+    };
 
     let contract = call
         .get("to")
@@ -49,6 +56,7 @@ pub(super) fn inspect_call(request: Value) -> Result<Value, String> {
         return Ok(json!({
             "state": "selector_only",
             "rpc_method": "eth_call",
+            "block_reference": block_reference,
             "contract_address": contract,
             "selector": selector,
             "note": "This workflow decodes balanceOf(address) only. No arguments were inferred."
@@ -70,6 +78,7 @@ pub(super) fn inspect_call(request: Value) -> Result<Value, String> {
     Ok(json!({
         "state": "decoded",
         "rpc_method": "eth_call",
+        "block_reference": block_reference,
         "contract_address": contract,
         "selector": selector,
         "signature": decoded.signature,

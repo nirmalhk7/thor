@@ -55,12 +55,25 @@ async fn web3_workbench_decodes_the_account_without_claiming_a_balance() {
         json!({
             "state": "decoded",
             "rpc_method": "eth_call",
+            "block_reference": "latest",
             "contract_address": "0x1111111111111111111111111111111111111111",
             "selector": "0x70a08231",
             "signature": "balanceOf(address)",
             "account_address": "0x2222222222222222222222222222222222222222"
         })
     );
+
+    for block in [json!("0x1234"), json!({"blockNumber": "0x1234"})] {
+        let mut historical = fixture.clone();
+        historical["params"][1] = block.clone();
+        assert_eq!(
+            inspect(&engine, historical).await.unwrap()["block_reference"],
+            block
+        );
+    }
+    let mut omitted = fixture.clone();
+    omitted["params"].as_array_mut().unwrap().truncate(1);
+    assert!(inspect(&engine, omitted).await.unwrap()["block_reference"].is_null());
 
     let mut compat = fixture.clone();
     let call = compat["params"][0].as_object_mut().unwrap();
@@ -77,9 +90,11 @@ async fn web3_workbench_decodes_the_account_without_claiming_a_balance() {
 
     let mut other = fixture.clone();
     other["params"][0]["input"] = json!("0xDEADBEEF");
+    other["params"][1] = json!("pending");
     let limited = inspect(&engine, other).await.unwrap();
     assert_eq!(limited["state"], "selector_only");
     assert_eq!(limited["selector"], "0xdeadbeef");
+    assert_eq!(limited["block_reference"], "pending");
     assert!(limited.get("signature").is_none());
     assert!(limited.get("account_address").is_none());
 
