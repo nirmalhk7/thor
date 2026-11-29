@@ -9,7 +9,8 @@ import time
 
 
 def main():
-    binary, pid = sys.argv[1:]
+    binary, pid, *options = sys.argv[1:]
+    show_snapshot = options == ["--snapshot"]
     descriptor = Path(os.environ["THOR_DATA_DIR"]) / "Mcp" / "connection.json"
     deadline = time.monotonic() + 30
     while not descriptor.is_file():
@@ -21,7 +22,7 @@ def main():
         {"id": 2, "method": "tools/call", "params": {"name": "thor_tabs_list"}},
     ]
     payload = "".join(json.dumps({"jsonrpc": "2.0", **request}) + "\n" for request in requests)
-    for _ in range(2):
+    for _ in range(1 if show_snapshot else 2):
         result = subprocess.run(
             [binary, "--stdio"], input=payload, text=True, capture_output=True, check=True, timeout=15
         )
@@ -30,7 +31,10 @@ def main():
         state = json.loads(snapshot["result"]["content"][0]["text"])
         assert state["runtime_status"] == "CEF running" and state["active_target"] is not None
         os.kill(int(pid), 0)
-    print("PASS packaged stdio initializes and reads the browser state without closing Thor")
+    if show_snapshot:
+        print(json.dumps(state))
+    else:
+        print("PASS packaged stdio initializes and reads the browser state without closing Thor")
 
 
 if __name__ == "__main__":

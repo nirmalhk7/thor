@@ -363,9 +363,16 @@ check("New-window-link-isolation") {
     let address = try waitForControl("Address — Default identity")
     let popupURL: String? = attribute(address, "AXValue")
     guard popupURL == "http://127.0.0.1:64791/popup.html" else { throw SmokeError("The new view does not own the address field") }
+    let snapshot = Process()
+    snapshot.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    snapshot.arguments = ["python3", ".github/thor-smoke/bridge.py", "dist/cef/Thor.app/Contents/MacOS/thor-labs", String(pid), "--snapshot"]
+    try snapshot.run()
+    snapshot.waitUntilExit()
+    guard snapshot.terminationStatus == 0 else { throw SmokeError("Could not capture the popup page state") }
     try key(40, .maskCommand)
     _ = try waitForControl("Search sites")
     try paste("Fixture Opener")
+    _ = try waitForControl("Fixture Opener — Open page")
     try clickControl("Fixture Opener — Open page", visibleText: "Fixture Opener")
     try checkOpener("after switching back")
     try key(40, .maskCommand)
