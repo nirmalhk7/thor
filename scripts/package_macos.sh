@@ -17,6 +17,10 @@ TARGET_DIR="${CARGO_TARGET_DIR:-target}/release"
 APP="dist/cef/Thor.app"
 FRAMEWORK="$APP/Contents/Frameworks/Chromium Embedded Framework.framework"
 [[ -d "$FRAMEWORK" ]] || { echo "CEF framework missing from bundle" >&2; exit 1; }
+cmp -s src/workbench/utilities-vendor-LICENSES.txt "$APP/Contents/Resources/THIRD-PARTY-NOTICES.txt" || {
+  echo "Third-party utility notices missing or stale in Thor.app" >&2
+  exit 1
+}
 [[ -x "$APP/Contents/MacOS/Thor" ]] || { echo "Thor executable missing" >&2; exit 1; }
 [[ ! -e "$APP/Contents/Frameworks/Chromium.app" ]] || { echo "Legacy Chromium found in CEF bundle" >&2; exit 1; }
 for helper in "Helper" "Helper (GPU)" "Helper (Renderer)" "Helper (Plugin)" "Helper (Alerts)"; do
@@ -43,6 +47,9 @@ fi
 ZIP="dist/Thor-v${VERSION}-macos.zip"
 DMG="dist/Thor-v${VERSION}-macos.dmg"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
-hdiutil create -volname Thor -srcfolder "$APP" -ov -format UDZO "$DMG"
+DMG_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/thor-dmg.XXXXXX")"
+trap 'rm -rf "$DMG_STAGE"' EXIT
+ditto "$APP" "$DMG_STAGE/Thor.app"
+hdiutil create -volname Thor -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG"
 shasum -a 256 "$ZIP" "$DMG" > dist/checksums.txt
 echo "Staged CEF application and development installers in dist/. Signing/notarization required for distribution."

@@ -76,6 +76,11 @@ class UtilityWorkbenchUiTests(unittest.TestCase):
         self.page.evaluate("(id) => location.hash = id", tool)
         self.expect(self.page.get_by_role("heading", name=name, exact=True)).to_be_visible()
 
+    def paste(self, field, value):
+        self.page.evaluate("(value) => navigator.clipboard.writeText(value)", value)
+        field.clear()
+        field.press("ControlOrMeta+V")
+
     def run_tool(self, tool, file=None, **parameters):
         return self.page.evaluate("""async ({tool, parameters, file}) => {
             const {run, tools} = thorUtilityCore;
@@ -169,9 +174,39 @@ class UtilityWorkbenchUiTests(unittest.TestCase):
         self.assertIn('"A, Inc."', self.run_tool("csv")["text"])
         compose = self.run_tool("compose")["text"]
         self.assertIn("container_name: cache", compose)
-        self.assertIn("cache-data: {}", compose)
+        self.assertIn("name: cache-data", compose)
         self.assertIn("No differences", self.run_tool("json-diff", first='{"a":1,"b":2}', second='{"b":2,"a":1}')["text"])
         self.assertIn("-beta", self.run_tool("text-diff")["text"])
+
+    def test_compose_warns_about_lifecycle_and_preserves_named_volumes(self):
+        self.select("compose")
+        command = self.page.get_by_label("Docker run command")
+        run = self.page.get_by_role("button", name="Run", exact=True)
+        output = self.page.locator("#utility-result")
+        status = self.page.locator("#utility-status")
+        detail = self.page.locator("#utility-detail")
+        command.fill("docker run -d -v cache-data:/data:ro -v /tmp/sample:/bind --volume /anonymous redis:7")
+        run.click()
+        self.expect(status).to_have_text("Complete")
+        compose = output.evaluate("(node) => thorUtilityFormats.parseDocument(node.textContent).toJS()")
+        self.assertEqual(compose["volumes"], {"cache-data": {"name": "cache-data", "external": True}})
+        self.assertEqual(compose["services"]["app"]["volumes"], [
+            "cache-data:/data:ro", "/tmp/sample:/bind", "/anonymous",
+        ])
+        self.expect(detail).to_contain_text("Create any missing volumes")
+        self.expect(detail).to_contain_text("docker compose up -d")
+        for option in ("--rm", "--rm=true"):
+            with self.subTest(option=option):
+                command.fill(f"docker run {option} redis:7")
+                run.click()
+                self.expect(status).to_have_attribute("data-error", "true")
+                self.expect(status).to_contain_text("docker compose run --rm")
+                self.expect(output).to_be_empty()
+                self.expect(detail).to_be_hidden()
+                self.expect(self.page.get_by_role("button", name="Copy result")).to_be_disabled()
+        command.fill("docker run --rm=false redis:7")
+        run.click()
+        self.expect(status).to_have_text("Complete")
 
     def test_encoding_network_and_crypto_vectors(self):
         sample = "Order ✓ — 東京 🚀"
@@ -205,6 +240,94 @@ class UtilityWorkbenchUiTests(unittest.TestCase):
         cipher = self.run_tool("encryption", password="fixture passphrase", input=sample)["text"]
         self.assertEqual(self.run_tool("encryption", mode="Decrypt", password="fixture passphrase", input=cipher)["text"], sample)
         self.assertIn("authenticated", self.run_tool("encryption", mode="Decrypt", password="wrong passphrase", input=cipher)["error"])
+
+    def test_base64_round_trips_large_and_maximum_files_via_clipboard(self):
+        self.select("base64")
+        self.page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.origin)
+        operation = self.page.get_by_label("Operation")
+        local_file = self.page.get_by_label("Local file")
+        text = self.page.get_by_label("Text or Base64")
+        run = self.page.get_by_role("button", name="Run", exact=True)
+        output = self.page.locator("#utility-result")
+        status = self.page.locator("#utility-status")
+        download = self.page.get_by_role("button", name="Download", exact=True)
+        limit = 256 * 1024
+        fixture = bytes(range(256)) * (limit // 256)
+
+        for size in (200 * 1024, limit):
+            with self.subTest(size=size):
+                payload = fixture[:size]
+                expected = base64.b64encode(payload).decode()
+                operation.select_option("Encode file")
+                local_file.set_input_files({"name": "fixture.bin", "mimeType": "application/octet-stream", "buffer": payload})
+                run.click()
+                self.expect(status).to_have_text("Complete")
+                self.assertTrue(output.text_content() == expected[:16 * 1024], "Preview differs from expected Base64")
+                self.expect(self.page.locator("#utility-detail")).to_contain_text("copies the full output")
+                if size == limit:
+                    # Exercise the fallback used when the Clipboard API cannot write.
+                    self.page.evaluate("""() => {
+                        navigator.clipboard.writeText = () => Promise.reject(new Error("fixture"));
+                    }""")
+                self.page.get_by_role("button", name="Copy result").click()
+                self.expect(status).to_have_text("Copied")
+                operation.select_option("Decode to file")
+                text.clear()
+                text.press("ControlOrMeta+V")
+                self.assertTrue(text.input_value() == expected, "Pasted Base64 differs from the complete result")
+                run.click()
+                with self.page.expect_download() as result:
+                    download.click()
+                self.assertTrue(Path(result.value.path()).read_bytes() == payload, "Decoded bytes differ from the original file")
+
+        oversized = fixture + b"\xff"
+        operation.select_option("Encode file")
+        local_file.set_input_files({"name": "oversized.bin", "mimeType": "application/octet-stream", "buffer": oversized})
+        run.click()
+        self.expect(status).to_have_text("The selected file exceeds this tool’s size limit.")
+        self.expect(output).to_be_empty()
+        self.expect(self.page.get_by_role("button", name="Copy result")).to_be_disabled()
+
+        operation.select_option("Decode to file")
+        encoded = base64.b64encode(oversized).decode()
+        self.assertEqual(len(encoded), len(base64.b64encode(fixture)))
+        text.fill(encoded)
+        run.click()
+        self.expect(status).to_have_text("The decoded file exceeds the 256 KiB size limit.")
+        self.expect(output).to_be_empty()
+        self.expect(download).to_be_hidden()
+
+    def test_base64_text_accepts_full_utf8_output_and_rejects_oversized_input(self):
+        self.select("base64")
+        self.page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.origin)
+        text = self.page.get_by_label("Text or Base64")
+        operation = self.page.get_by_label("Operation")
+        run = self.page.get_by_role("button", name="Run", exact=True)
+        status = self.page.locator("#utility-status")
+        output = self.page.locator("#utility-result")
+        sample = ("€" * 255 + "\n") * 1024
+        self.paste(text, sample + "a")
+        run.click()
+        self.expect(status).to_have_text("An input exceeds the 256 Ki character limit.")
+        self.expect(output).to_be_empty()
+        self.paste(text, sample)
+        run.click()
+        self.expect(status).to_have_text("Complete")
+        copy = self.page.get_by_role("button", name="Copy result")
+        copy.click()
+        self.expect(status).to_have_text("Copied")
+        encoded = self.page.evaluate("navigator.clipboard.readText()")
+        self.assertTrue(encoded == base64.b64encode(sample.encode()).decode(), "Encoded UTF-8 differs from expected Base64")
+        operation.select_option("Decode to text")
+        wrapped = "\n".join(encoded[i:i + 76] for i in range(0, len(encoded), 76))
+        self.paste(text, wrapped)
+        self.assertTrue(text.input_value() == wrapped, "Wrapped Base64 paste was altered")
+        run.click()
+        self.expect(status).to_have_text("Complete")
+        copy.click()
+        self.expect(status).to_have_text("Copied")
+        decoded = self.page.evaluate("navigator.clipboard.readText()")
+        self.assertTrue(decoded == sample, "Decoded UTF-8 differs from the original text")
 
     def test_binary_download_qr_and_local_assignment(self):
         payload = b"\0\x01\xfftest\r\n"

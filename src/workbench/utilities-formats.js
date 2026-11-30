@@ -225,10 +225,18 @@
     const service = Object.create(null);
     const namedVolumes = Object.create(null);
     let name = "app";
+    let detached = false;
     while (tokens[0]?.startsWith("-")) {
       const token = tokens.shift();
       if (token === "--") break;
-      if (["-d", "--detach", "--rm"].includes(token)) continue;
+      if (token === "--rm" || token === "--rm=true") {
+        throw new Error("Compose YAML cannot remove the container on exit. Remove --rm to convert, or use docker compose run --rm for a one-off container.");
+      }
+      if (token === "--rm=false") continue;
+      if (token === "-d" || token === "--detach") {
+        detached = true;
+        continue;
+      }
       if (["-i", "-t", "-it", "-ti", "--interactive", "--tty"].includes(token)) {
         if (["-i", "-it", "-ti", "--interactive"].includes(token)) service.stdin_open = true;
         if (["-t", "-it", "-ti", "--tty"].includes(token)) service.tty = true;
@@ -248,7 +256,7 @@
         (service[key] ??= []).push(value);
         if (key === "volumes" && value.includes(":")) {
           const source = value.split(":")[0];
-          if (containerName.test(source)) namedVolumes[source] = {};
+          if (containerName.test(source)) namedVolumes[source] = { name: source, external: true };
         }
       } else if (Object.hasOwn(scalar, flag)) service[scalar[flag]] = value;
       else throw new Error(`Unsupported Docker run option ${flag}.`);
@@ -258,7 +266,12 @@
     service.image = image;
     if (tokens.length) service.command = tokens;
     const compose = { services: { [name]: service } };
-    if (Object.keys(namedVolumes).length) compose.volumes = namedVolumes;
-    return lib.yamlStringify(compose);
+    const notes = [];
+    if (Object.keys(namedVolumes).length) {
+      compose.volumes = namedVolumes;
+      notes.push("Named volumes use their existing Docker names. Create any missing volumes before starting Compose.");
+    }
+    if (detached) notes.push("Use docker compose up -d to start in the background.");
+    return { text: lib.yamlStringify(compose), detail: notes.join(" ") };
   });
 })();

@@ -61,14 +61,17 @@
     return btoa(binary);
   }
 
-  function unbase64(text) {
+  function unbase64(text, byteLimit = Infinity) {
     const clean = text.replace(/[\t\r\n ]/g, "");
     assert(!(/[+\/]/.test(clean) && /[-_]/.test(clean)), "Use one Base64 alphabet.");
     const standard = clean.replaceAll("-", "+").replaceAll("_", "/");
     assert(/^[\w+/]*={0,2}$/.test(standard) && standard.length % 4 !== 1 &&
       (!standard.includes("=") || standard.length % 4 === 0), "Enter valid Base64.");
+    const unpadded = standard.replace(/=+$/, "");
+    const byteLength = Math.floor(unpadded.length * 3 / 4);
+    assert(byteLength <= byteLimit, `The decoded file exceeds the ${byteLimit / 1024} KiB size limit.`);
     const bytes = Uint8Array.from(atob(standard), c => c.charCodeAt(0));
-    assert(base64(bytes).replace(/=+$/, "") === standard.replace(/=+$/, ""), "Base64 contains nonzero padding bits.");
+    assert(base64(bytes).replace(/=+$/, "") === unpadded, "Base64 contains nonzero padding bits.");
     return bytes;
   }
 
@@ -100,12 +103,20 @@
     tools.set(id, { fields, run, ...options });
   }
 
+  function usesField(definition, name, mode) {
+    const modes = definition[name];
+    return !Array.isArray(modes) || modes.includes(mode);
+  }
+
   async function run(id, values, file) {
-    for (const value of Object.values(values)) {
-      assert(typeof value === "string" && value.length <= inputLimit, "An input exceeds the 256 Ki character limit.");
-    }
     const definition = tools.get(id);
     assert(definition, "Choose a utility.");
+    for (const [name, value] of Object.entries(values)) {
+      if (!usesField(definition, name, values.mode)) continue;
+      const limit = definition.inputLimit?.(name, values.mode) ?? inputLimit;
+      assert(typeof value === "string" && value.length <= limit,
+        `An input exceeds the ${limit / 1024} Ki character limit.`);
+    }
     const limit = definition.fileLimit ?? inputLimit;
     assert(!file || file.size <= limit, "The selected file exceeds this tool’s size limit.");
     const raw = await definition.run(values, file);
@@ -115,7 +126,7 @@
   }
 
   globalThis.thorUtilityCore = {
-    tools, run, add, field, area, choice, assert, integer, number, json,
+    tools, run, add, field, area, choice, assert, integer, number, json, inputLimit, outputLimit, usesField,
     validateTree, utf8, utf8Text, hex, base64, unbase64, randomInt,
   };
 })();

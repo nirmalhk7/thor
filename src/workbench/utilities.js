@@ -1,6 +1,6 @@
 (function utilityPage() {
   "use strict";
-  const { tools, run } = thorUtilityCore;
+  const { tools, run, inputLimit, usesField } = thorUtilityCore;
   const get = id => document.getElementById(id);
   const catalog = new Map(thorUtilities.map(item => [item.id, item]));
   const sessions = new Map();
@@ -19,6 +19,7 @@
   const keyboard = get("utility-keyboard");
   const editor = get("utility-rich-editor");
   const buttons = new Map();
+  const base64PreviewLimit = 16 * 1024;
   let selected = null;
 
   function element(tag, text) {
@@ -62,7 +63,9 @@
         }
       } else {
         if (field.type !== "textarea") control.type = field.type || "text";
-        control.maxLength = 256 * 1024;
+        else if (field.wrap) control.wrap = field.wrap;
+        // Tool-specific bounds are checked on Run so the browser never clips the supplied value.
+        if (definition.inputLimit?.(field.name, state.values.mode) === undefined) control.maxLength = inputLimit;
         control.spellcheck = false;
         control.autocomplete = "off";
       }
@@ -96,8 +99,7 @@
 
   function updateFields(definition, state) {
     for (const row of fields.children) {
-      const visible = definition[row.dataset.field];
-      row.hidden = Array.isArray(visible) && !visible.includes(state.values.mode);
+      row.hidden = !usesField(definition, row.dataset.field, state.values.mode);
     }
     const fileEnabled = usesFile(definition, state);
     get("utility-file-box").hidden = !fileEnabled;
@@ -108,7 +110,8 @@
 
   function render(state) {
     const result = state.result;
-    output.textContent = result?.text ?? "";
+    const text = result?.text ?? "";
+    output.textContent = selected === "base64" ? text.slice(0, base64PreviewLimit) : text;
     copy.disabled = !result || typeof result.text !== "string" || Boolean(result.image || result.download);
     download.hidden = !result?.download;
     const image = get("utility-image");
@@ -116,8 +119,9 @@
     if (result?.image) image.src = result.image;
     else image.removeAttribute("src");
     const detail = get("utility-detail");
-    detail.textContent = result?.detail ?? "";
-    detail.hidden = !result?.detail;
+    detail.textContent = output.textContent.length < text.length ?
+      "Showing the first 16 Ki characters. Copy result copies the full output." : result?.detail ?? "";
+    detail.hidden = !detail.textContent;
     status.textContent = state.busy ? "Running…" : state.error ?? (result ? "Complete" : "Ready");
     status.dataset.error = String(Boolean(state.error));
     execute.disabled = Boolean(state.busy);
@@ -226,9 +230,21 @@
         const selection = getSelection();
         selection.removeAllRanges();
         selection.addRange(range);
-        const copied = document.execCommand("copy");
-        if (copied) selection.removeAllRanges();
-        status.textContent = copied ? "Copied" : "Result selected. Use your copy shortcut.";
+        const preview = output.textContent.length < text.length;
+        let copiedFullResult = false;
+        const copyFullResult = event => {
+          if (!event.clipboardData) return;
+          event.clipboardData.setData("text/plain", text);
+          event.preventDefault();
+          copiedFullResult = true;
+        };
+        if (preview) document.addEventListener("copy", copyFullResult);
+        const copied = document.execCommand("copy") && (!preview || copiedFullResult);
+        if (preview) document.removeEventListener("copy", copyFullResult);
+        if (copied || preview) selection.removeAllRanges();
+        status.textContent = copied ? "Copied" :
+          preview ? "Unable to copy the full result. Try Copy result again." :
+            "Result selected. Use your copy shortcut.";
       }
     }
   });

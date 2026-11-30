@@ -1,14 +1,17 @@
 (function textTools() {
   "use strict";
-  const { add, area, choice, field, assert, integer, json, utf8, utf8Text, base64, unbase64 } = thorUtilityCore;
+  const { add, area, choice, field, assert, integer, json, utf8, utf8Text,
+    base64, unbase64, inputLimit, outputLimit } = thorUtilityCore;
   const { RE2JS, createTwoFilesPatch, he } = thorUtilityText;
   const { emoji } = thorUtilityEmoji;
   const input = (example, label = "Input text") => area("input", label, example);
   const encode = choice("mode", "Operation", ["Encode", "Decode"]);
+  const base64DecodeModes = ["Decode to text", "Decode to file"];
 
   add("base64", [
     choice("mode", "Operation", ["Encode text", "Decode to text", "Encode file", "Decode to file"]),
-    input("Order ✓ — 東京", "Text or Base64"), field("filename", "Decoded filename", "decoded.bin"),
+    area("input", "Text or Base64", "Order ✓ — 東京", { wrap: "off" }),
+    field("filename", "Decoded filename", "decoded.bin"),
   ], async ({ mode, input, filename }, file) => {
     if (mode === "Encode file") {
       assert(file, "Choose a file to encode.");
@@ -17,13 +20,16 @@
     if (mode === "Decode to file") {
       const name = filename.trim();
       assert(name.length <= 120 && /^[\p{L}\p{N}_-][\p{L}\p{N}._ -]*$/u.test(name), "Enter a plain filename without path separators.");
-      return { text: "File ready to download.", download: { name, bytes: unbase64(input) } };
+      return { text: "File ready to download.", download: { name, bytes: unbase64(input, inputLimit) } };
     }
     return mode === "Encode text" ? base64(utf8.encode(input)) : utf8Text.decode(unbase64(input));
   }, {
     filename: ["Decode to file"],
     file: ["Encode file"],
-    input: ["Encode text", "Decode to text", "Decode to file"],
+    // Allow a complete encoded result plus whitespace such as MIME line wrapping.
+    inputLimit: (name, mode) => name === "input" ?
+      (base64DecodeModes.includes(mode) ? outputLimit : inputLimit) : undefined,
+    input: ["Encode text", ...base64DecodeModes],
   });
 
   add("url-encoding", [encode, input("red & blue/東京", "Text or encoded URL component")],
