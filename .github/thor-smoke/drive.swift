@@ -582,6 +582,18 @@ check("Control Center search") {
     try setSearch("", replacing: "no matching fixture", until: "Component Tree Lens")
 }
 
+check("Toolbox offline utilities") {
+    try toolbox("base64 text and files", "Base64 text and files")
+    try clickControl("Text or Base64", visibleText: "Text or Base64", offsetY: 35)
+    try replace("Thor fixture")
+    try clickControl("Run", visibleText: "Run", role: "AXButton")
+    _ = try matches("VGhvciBmaXh0dXJl", exact: true)
+    try toolbox("json tools", "JSON tools")
+    _ = try matches("JSON source", exact: true)
+    try toolbox("base64 text and files", "Base64 text and files")
+    _ = try matches("VGhvciBmaXh0dXJl", exact: true)
+}
+
 check("AI request inspector") {
     try toolbox(
         "inspect an ai request", "Inspect an AI request", clickChoice: true,

@@ -1,0 +1,499 @@
+[
+  {
+    "id": "json",
+    "name": "JSON tools",
+    "category": "Data formats",
+    "keywords": "json viewer prettify minify yaml toml",
+    "description": "Format JSON, or convert between JSON, YAML and TOML."
+  },
+  {
+    "id": "yaml",
+    "name": "YAML tools",
+    "category": "Data formats",
+    "keywords": "yaml viewer prettify json toml",
+    "description": "Format YAML or convert it to JSON or TOML."
+  },
+  {
+    "id": "toml",
+    "name": "TOML tools",
+    "category": "Data formats",
+    "keywords": "toml json yaml converter",
+    "description": "Convert a TOML document to JSON or YAML."
+  },
+  {
+    "id": "xml",
+    "name": "XML tools",
+    "category": "Data formats",
+    "keywords": "xml formatter prettify xml to json json to xml",
+    "description": "Format XML and convert it to or from an explicit JSON tree."
+  },
+  {
+    "id": "csv",
+    "name": "JSON to CSV",
+    "category": "Data formats",
+    "keywords": "csv spreadsheet export",
+    "description": "Convert JSON records into quoted CSV."
+  },
+  {
+    "id": "markdown",
+    "name": "Markdown to HTML",
+    "category": "Data formats",
+    "keywords": "markdown render html",
+    "description": "Convert Markdown to HTML source."
+  },
+  {
+    "id": "sql",
+    "name": "SQL formatter",
+    "category": "Data formats",
+    "keywords": "sql prettify dialect",
+    "description": "Format SQL source for a selected dialect."
+  },
+  {
+    "id": "lists",
+    "name": "List converter",
+    "category": "Data formats",
+    "keywords": "delimiter separator list convert",
+    "description": "Split, trim, filter and join items."
+  },
+  {
+    "id": "base64",
+    "name": "Base64 text and files",
+    "category": "Text and encoding",
+    "keywords": "base64 encode decode file string",
+    "description": "Encode text or a file, or decode Base64 into text or a downloadable file."
+  },
+  {
+    "id": "url-encoding",
+    "name": "URL encoding",
+    "category": "Text and encoding",
+    "keywords": "percent uri escape",
+    "description": "Encode and decode URL components."
+  },
+  {
+    "id": "entities",
+    "name": "HTML entities",
+    "category": "Text and encoding",
+    "keywords": "escape unescape html entity",
+    "description": "Encode HTML metacharacters or decode named and numeric entities."
+  },
+  {
+    "id": "binary",
+    "name": "Text and binary",
+    "category": "Text and encoding",
+    "keywords": "bytes utf8 bits",
+    "description": "Convert UTF-8 text to and from binary bytes."
+  },
+  {
+    "id": "unicode",
+    "name": "Text and Unicode",
+    "category": "Text and encoding",
+    "keywords": "codepoint unicode escape",
+    "description": "Convert text to and from Unicode code points."
+  },
+  {
+    "id": "radix",
+    "name": "Integer base converter",
+    "category": "Text and encoding",
+    "keywords": "base binary hex decimal octal radix",
+    "description": "Convert arbitrary-precision integers between bases 2 and 36."
+  },
+  {
+    "id": "case",
+    "name": "Case converter",
+    "category": "Text and encoding",
+    "keywords": "camel snake pascal kebab case",
+    "description": "Convert identifiers between common naming styles."
+  },
+  {
+    "id": "slug",
+    "name": "Slug generator",
+    "category": "Text and encoding",
+    "keywords": "slugify friendly url",
+    "description": "Turn a title into a URL slug."
+  },
+  {
+    "id": "nato",
+    "name": "NATO alphabet",
+    "category": "Text and encoding",
+    "keywords": "phonetic alphabet",
+    "description": "Spell out letters using the NATO alphabet."
+  },
+  {
+    "id": "statistics",
+    "name": "Text statistics",
+    "category": "Text and encoding",
+    "keywords": "character word line count",
+    "description": "Count characters, graphemes, words, lines and UTF-8 bytes."
+  },
+  {
+    "id": "mask",
+    "name": "Mask text",
+    "category": "Text and encoding",
+    "keywords": "string obfuscator redact",
+    "description": "Mask the middle of a string while keeping selected characters visible."
+  },
+  {
+    "id": "numeronym",
+    "name": "Numeronym generator",
+    "category": "Text and encoding",
+    "keywords": "i18n l10n a11y",
+    "description": "Abbreviate words using counts of their interior letters."
+  },
+  {
+    "id": "lorem",
+    "name": "Placeholder text",
+    "category": "Text and encoding",
+    "keywords": "lorem ipsum generate",
+    "description": "Generate paragraphs of example text."
+  },
+  {
+    "id": "emoji",
+    "name": "Emoji picker",
+    "category": "Text and encoding",
+    "keywords": "unicode emoji search",
+    "description": "Find emoji by name and copy them into test data."
+  },
+  {
+    "id": "ascii",
+    "name": "ASCII text art",
+    "category": "Text and encoding",
+    "keywords": "figlet banner ascii text drawer",
+    "description": "Render a short label as a plain-text banner."
+  },
+  {
+    "id": "text-diff",
+    "name": "Text diff",
+    "category": "Text and encoding",
+    "keywords": "compare lines patch",
+    "description": "Compare two text inputs line by line."
+  },
+  {
+    "id": "json-diff",
+    "name": "JSON diff",
+    "category": "Text and encoding",
+    "keywords": "compare json structural",
+    "description": "Compare two JSON values independently of object key order."
+  },
+  {
+    "id": "regex",
+    "name": "Regular expression tester",
+    "category": "Text and encoding",
+    "keywords": "regex tester re2 patterns",
+    "description": "Find matches and groups using RE2’s bounded regular-expression engine."
+  },
+  {
+    "id": "regex-reference",
+    "name": "Regular expression reference",
+    "category": "Text and encoding",
+    "keywords": "regex memo cheat sheet",
+    "description": "Look up syntax and examples accepted by the tester."
+  },
+  {
+    "id": "url",
+    "name": "URL inspector",
+    "category": "Web and frontend",
+    "keywords": "url parser query params",
+    "description": "Inspect a URL’s components and query values without opening it."
+  },
+  {
+    "id": "safe-links",
+    "name": "Safe Links decoder",
+    "category": "Web and frontend",
+    "keywords": "safelink outlook proofpoint url",
+    "description": "Extract an HTTP or HTTPS destination from a Microsoft Safe Links URL."
+  },
+  {
+    "id": "meta",
+    "name": "Open Graph tags",
+    "category": "Web and frontend",
+    "keywords": "og meta generator social cards",
+    "description": "Generate escaped HTML metadata for a URL, title and description."
+  },
+  {
+    "id": "mime",
+    "name": "MIME types",
+    "category": "Web and frontend",
+    "keywords": "content type extension mime lookup",
+    "description": "Look up a media type or filename extension offline."
+  },
+  {
+    "id": "http",
+    "name": "HTTP status codes",
+    "category": "Web and frontend",
+    "keywords": "response code status reference",
+    "description": "Look up HTTP status codes and reason phrases."
+  },
+  {
+    "id": "user-agent",
+    "name": "User-agent parser",
+    "category": "Web and frontend",
+    "keywords": "ua browser os platform",
+    "description": "Identify the reported browser, OS and platform from a pasted User-Agent."
+  },
+  {
+    "id": "device",
+    "name": "Device information",
+    "category": "Web and frontend",
+    "keywords": "browser platform locale screen",
+    "description": "Inspect values exposed by the current browser and display."
+  },
+  {
+    "id": "keyboard",
+    "name": "Keyboard event inspector",
+    "category": "Web and frontend",
+    "keywords": "keycode keydown keyboard code",
+    "description": "Press a key to inspect its keyboard event fields."
+  },
+  {
+    "id": "html-editor",
+    "name": "HTML editor",
+    "category": "Web and frontend",
+    "keywords": "html rich text wysiwyg",
+    "description": "Edit a small, sanitized HTML fragment as formatted text or source."
+  },
+  {
+    "id": "color",
+    "name": "Color converter",
+    "category": "Web and frontend",
+    "keywords": "css rgb hsl oklch hex",
+    "description": "Convert a CSS color across common color spaces."
+  },
+  {
+    "id": "svg",
+    "name": "SVG placeholder",
+    "category": "Web and frontend",
+    "keywords": "svg placeholder test image",
+    "description": "Generate source for a simple placeholder image."
+  },
+  {
+    "id": "qr",
+    "name": "QR code generator",
+    "category": "Web and frontend",
+    "keywords": "qr code text wifi png",
+    "description": "Generate a PNG from text, a URL, or Wi-Fi settings."
+  },
+  {
+    "id": "email",
+    "name": "Email normalization",
+    "category": "Web and frontend",
+    "keywords": "normalize email address",
+    "description": "Normalize domain casing and optionally canonicalize consumer Gmail aliases."
+  },
+  {
+    "id": "pdf",
+    "name": "PDF signature inspector",
+    "category": "Local crypto",
+    "keywords": "pdf signature checker cms signer certificate byte range",
+    "description": "Inspect signatures and check covered bytes in a local PDF."
+  },
+  {
+    "id": "token",
+    "name": "Random token generator",
+    "category": "Local crypto",
+    "keywords": "secure random password hex base64url",
+    "description": "Generate cryptographically random bytes or characters."
+  },
+  {
+    "id": "hash",
+    "name": "Text hashing",
+    "category": "Local crypto",
+    "keywords": "sha256 sha512 sha1 md5 sha3 checksum digest",
+    "description": "Compute a digest for text."
+  },
+  {
+    "id": "hmac",
+    "name": "HMAC generator",
+    "category": "Local crypto",
+    "keywords": "hmac sha256 sha512 message authentication",
+    "description": "Authenticate a message with a shared key."
+  },
+  {
+    "id": "bcrypt",
+    "name": "bcrypt",
+    "category": "Local crypto",
+    "keywords": "bcrypt password hash verify",
+    "description": "Hash a password or verify it against a bcrypt hash with a bounded work factor."
+  },
+  {
+    "id": "password",
+    "name": "Password strength",
+    "category": "Local crypto",
+    "keywords": "password strength analyser estimate",
+    "description": "Check local passwords for common weaknesses and estimate guessability."
+  },
+  {
+    "id": "uuid",
+    "name": "UUID generator",
+    "category": "Local crypto",
+    "keywords": "uuid guid v4 v7",
+    "description": "Generate UUID v4 or timestamped UUID v7 values."
+  },
+  {
+    "id": "ulid",
+    "name": "ULID generator",
+    "category": "Local crypto",
+    "keywords": "sortable unique identifier",
+    "description": "Generate a time-sortable ULID."
+  },
+  {
+    "id": "encryption",
+    "name": "Text encryption",
+    "category": "Local crypto",
+    "keywords": "aes gcm encrypt decrypt passphrase",
+    "description": "Encrypt or decrypt text with AES-GCM and a passphrase."
+  },
+  {
+    "id": "rsa",
+    "name": "RSA key pair generator",
+    "category": "Local crypto",
+    "keywords": "rsa keypair public private pem",
+    "description": "Generate a local RSA signing key pair and export PEM."
+  },
+  {
+    "id": "basic-auth",
+    "name": "Basic Auth header",
+    "category": "Local crypto",
+    "keywords": "basic authentication base64 username password",
+    "description": "Encode local development credentials for an HTTP Authorization header."
+  },
+  {
+    "id": "otp",
+    "name": "TOTP generator and validator",
+    "category": "Local crypto",
+    "keywords": "otp 2fa code generate validate",
+    "description": "Generate and validate local time-based codes from a Base32 secret."
+  },
+  {
+    "id": "bip39",
+    "name": "BIP39 mnemonics",
+    "category": "Local crypto",
+    "keywords": "wallet test seed bip39 mnemonic",
+    "description": "Generate or validate English test-wallet recovery phrases."
+  },
+  {
+    "id": "git",
+    "name": "Git reference",
+    "category": "Development and networking",
+    "keywords": "git memo cheat sheet",
+    "description": "Look up common Git commands."
+  },
+  {
+    "id": "port",
+    "name": "Random port generator",
+    "category": "Development and networking",
+    "keywords": "port tcp udp ephemeral",
+    "description": "Choose a random port number within a specified range."
+  },
+  {
+    "id": "cron",
+    "name": "Cron expression builder",
+    "category": "Development and networking",
+    "keywords": "crontab schedule unix five fields",
+    "description": "Build and validate a five-field schedule."
+  },
+  {
+    "id": "chmod",
+    "name": "Permissions calculator",
+    "category": "Development and networking",
+    "keywords": "chmod unix posix octal symbolic",
+    "description": "Convert POSIX permission bits between octal and symbolic forms."
+  },
+  {
+    "id": "compose",
+    "name": "Docker run to Compose",
+    "category": "Development and networking",
+    "keywords": "docker compose yaml container",
+    "description": "Convert a Docker run command into Compose YAML."
+  },
+  {
+    "id": "ip4",
+    "name": "IPv4 converter",
+    "category": "Development and networking",
+    "keywords": "ip binary decimal hexadecimal network",
+    "description": "Convert IPv4 addresses between dotted decimal and integer representations."
+  },
+  {
+    "id": "subnet",
+    "name": "IPv4 subnet calculator",
+    "category": "Development and networking",
+    "keywords": "ipv4 cidr network netmask broadcast",
+    "description": "Calculate IPv4 network, broadcast, mask and host range."
+  },
+  {
+    "id": "ip-range",
+    "name": "IPv4 range expander",
+    "category": "Development and networking",
+    "keywords": "ipv4 cidr ip range expand",
+    "description": "List addresses in a bounded range or CIDR block."
+  },
+  {
+    "id": "mac",
+    "name": "MAC address generator",
+    "category": "Development and networking",
+    "keywords": "mac random locally administered",
+    "description": "Generate addresses from a MAC prefix, or generate local unicast addresses."
+  },
+  {
+    "id": "mac-lookup",
+    "name": "MAC vendor lookup",
+    "category": "Development and networking",
+    "keywords": "mac vendor oui ieee address lookup",
+    "description": "Look up a MAC prefix in a selected IEEE assignment CSV."
+  },
+  {
+    "id": "ula",
+    "name": "IPv6 ULA generator",
+    "category": "Development and networking",
+    "keywords": "ipv6 random local subnet prefix",
+    "description": "Generate a random RFC 4193 locally assigned prefix."
+  },
+  {
+    "id": "date",
+    "name": "Date and timestamp converter",
+    "category": "Development and networking",
+    "keywords": "unix epoch iso8601 timezone",
+    "description": "Convert Unix timestamps and ISO 8601 dates."
+  },
+  {
+    "id": "benchmark",
+    "name": "Benchmark comparison",
+    "category": "Development and networking",
+    "keywords": "benchmark measurements samples median speed",
+    "description": "Summarize and compare two sets of measured durations."
+  },
+  {
+    "id": "stopwatch",
+    "name": "Stopwatch",
+    "category": "Development and networking",
+    "keywords": "chronometer timer laps elapsed",
+    "description": "Measure elapsed time and mark laps with a monotonic local clock."
+  },
+  {
+    "id": "eta",
+    "name": "ETA calculator",
+    "category": "Development and networking",
+    "keywords": "time estimate throughput progress",
+    "description": "Estimate remaining time from observed progress."
+  },
+  {
+    "id": "percentage",
+    "name": "Percentage calculator",
+    "category": "Development and networking",
+    "keywords": "percent change ratio",
+    "description": "Calculate a percentage, share or change."
+  },
+  {
+    "id": "math",
+    "name": "Expression calculator",
+    "category": "Development and networking",
+    "keywords": "math arithmetic evaluate",
+    "description": "Evaluate arithmetic expressions without executing code."
+  },
+  {
+    "id": "roman",
+    "name": "Roman numeral converter",
+    "category": "Development and networking",
+    "keywords": "roman decimal numeral",
+    "description": "Convert integers from 1 to 3999 to or from Roman numerals."
+  }
+]

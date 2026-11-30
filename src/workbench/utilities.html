@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Developer utilities — Thor</title>
+  <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="/utilities.css">
+  <script defer src="/utilities-catalog.js"></script>
+  <script defer src="/utilities-vendor-formats.js"></script>
+  <script defer src="/utilities-vendor-text.js"></script>
+  <script defer src="/utilities-vendor-crypto.js"></script>
+  <script defer src="/utilities-vendor-web.js"></script>
+  <script defer src="/utilities-vendor-emoji.js"></script>
+  <script defer src="/utilities-vendor-mime.js"></script>
+  <script defer src="/utilities-vendor-password-common.js"></script>
+  <script defer src="/utilities-vendor-pdf.js"></script>
+  <script defer src="/utilities-core.js"></script>
+  <script defer src="/utilities-formats.js"></script>
+  <script defer src="/utilities-text.js"></script>
+  <script defer src="/utilities-crypto.js"></script>
+  <script defer src="/utilities-web.js"></script>
+  <script defer src="/utilities-development.js"></script>
+  <script defer src="/utilities-pdf.js"></script>
+  <script defer src="/utilities.js"></script>
+</head>
+<body>
+<header class="topline">
+  <a class="wordmark" href="/">Thor</a>
+  <nav class="workspace-nav" aria-label="Workspace"><a href="/api">API</a><a href="/security">Security</a><a href="/tools">Developer Control Center</a><a href="/utilities" aria-current="page">Utilities</a></nav>
+</header>
+<main class="control-center utility-center">
+  <aside class="feature-list">
+    <label for="utility-search">Find a utility</label>
+    <input id="utility-search" type="search" placeholder="Search name or task" autocomplete="off">
+    <p id="utility-list-status" role="status"></p>
+    <div id="utility-choices"></div>
+  </aside>
+  <section class="analyzer" aria-labelledby="utility-title">
+    <header><h1 id="utility-title" tabindex="-1">Developer utilities</h1><p id="utility-description">Choose a tool to work with local data.</p></header>
+    <form id="utility-form" hidden>
+      <div id="utility-fields"></div>
+      <div id="utility-file-box" hidden>
+        <label for="utility-file">Local file</label>
+        <input id="utility-file" type="file" aria-describedby="utility-file-help">
+        <p id="utility-file-help" class="input-note"></p>
+      </div>
+      <div id="utility-keyboard-box" hidden>
+        <button id="utility-keyboard" class="utility-secondary" type="button" aria-describedby="utility-keyboard-help">Capture key</button>
+        <p id="utility-keyboard-help" class="input-note">Focus this button and press a key to inspect its event.</p>
+      </div>
+      <div id="utility-rich" hidden>
+        <div id="utility-rich-controls">
+          <button id="utility-render-html" class="utility-secondary" type="button">Load source into editor</button>
+          <button class="utility-secondary" type="button" data-format="bold">Bold</button>
+          <button class="utility-secondary" type="button" data-format="italic">Italic</button>
+          <button class="utility-secondary" type="button" data-format="insertUnorderedList">List</button>
+        </div>
+        <div id="utility-rich-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Rich text editor" spellcheck="false"></div>
+      </div>
+      <button class="analyze" id="utility-run" type="submit">Run</button>
+    </form>
+    <section id="utility-actions" aria-labelledby="utility-result-title" hidden>
+      <div class="result-head">
+        <h2 id="utility-result-title">Result</h2>
+        <span id="utility-status" role="status"></span>
+        <button id="utility-copy" class="utility-secondary" type="button" disabled>Copy result</button>
+        <button id="utility-download" class="utility-secondary" type="button" hidden>Download</button>
+      </div>
+      <pre id="utility-result" tabindex="0" aria-label="Utility result"></pre>
+      <p id="utility-detail" class="input-note" hidden></p>
+      <img id="utility-image" alt="Generated QR code" width="320" height="320" hidden>
+    </section>
+  </section>
+</main>
+</body>
+</html>

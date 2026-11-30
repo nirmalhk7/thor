@@ -1,6 +1,6 @@
 use crate::browser::session::{BrowserSession, TabSummary};
 use crate::dx::cmd_palette::{PaletteItem, PaletteItemType};
-use crate::workbench::{AI_URL, API_URL, HOME_URL, SECURITY_URL, TOOLS_URL};
+use crate::workbench::{self, AI_URL, API_URL, HOME_URL, SECURITY_URL, TOOLS_URL, UTILITIES_URL};
 
 pub(super) fn item(
     id: &str,
@@ -68,6 +68,12 @@ pub(super) fn toolbox() -> Vec<PaletteItem> {
             TOOLS_URL,
             "144 engineer features",
         ),
+        (
+            "utilities",
+            "Developer utilities",
+            UTILITIES_URL,
+            "Convert, generate, and inspect local data",
+        ),
         ("api", "API workspace", API_URL, "Request editor"),
         (
             "ai_request",
@@ -117,6 +123,26 @@ pub(super) fn toolbox() -> Vec<PaletteItem> {
     );
     headers.badge = Some("inspect headers; analyze response headers".into());
     items.push(headers);
+    let mut jwt = item(
+        "jwt",
+        "JWT inspector",
+        &format!("{SECURITY_URL}#jwt"),
+        "Pasted token",
+        PaletteItemType::Action,
+    );
+    jwt.badge = Some("jwt parser; decode jwt; json web token".into());
+    items.push(jwt);
+    items.extend(workbench::utilities().iter().map(|utility| {
+        let mut entry = item(
+            &format!("utility_{}", utility.id),
+            &utility.name,
+            &format!("{UTILITIES_URL}#{}", utility.id),
+            &utility.category,
+            PaletteItemType::Action,
+        );
+        entry.badge = Some(utility.keywords.clone());
+        entry
+    }));
     items.extend(
         crate::AppState::global()
             .features()
@@ -176,6 +202,12 @@ mod tests {
         palette.set_items(toolbox());
         for (query, destination, input) in [
             ("replay request", "thor://workbench/api", "Request editor"),
+            (
+                "base64 text and files",
+                "thor://workbench/utilities#base64",
+                "Text and encoding",
+            ),
+            ("jwt parser", "thor://workbench/security#jwt", "Pasted token"),
             ("count prompt tokens", super::AI_URL, "Pasted request JSON"),
             (
                 "inspect headers",

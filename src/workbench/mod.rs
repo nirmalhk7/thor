@@ -14,8 +14,28 @@ pub const API_URL: &str = "thor://workbench/api";
 pub const HOME_URL: &str = "thor://workbench/";
 pub const SECURITY_URL: &str = "thor://workbench/security";
 pub const TOOLS_URL: &str = "thor://workbench/tools";
+pub const UTILITIES_URL: &str = "thor://workbench/utilities";
 pub const WEB3_URL: &str = "thor://workbench/web3";
 pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+#[derive(serde::Deserialize)]
+pub(crate) struct Utility {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub keywords: String,
+}
+
+const UTILITIES_JSON: &str = include_str!("utilities.json");
+const UTILITIES_SCRIPT: &str =
+    concat!("globalThis.thorUtilities = ", include_str!("utilities.json"), ";");
+
+pub(crate) fn utilities() -> &'static [Utility] {
+    static CATALOG: std::sync::OnceLock<Vec<Utility>> = std::sync::OnceLock::new();
+    CATALOG.get_or_init(|| {
+        serde_json::from_str(UTILITIES_JSON).expect("valid embedded utility catalog")
+    })
+}
 
 pub fn navigation_url(input: &str) -> String {
     let input = input.trim();
@@ -109,6 +129,67 @@ pub fn asset(url: &str) -> Option<Asset> {
         "/security" => ("text/html", include_bytes!("security.html")),
         "/tools" => ("text/html", include_bytes!("tools.html")),
         "/tools.js" => ("text/javascript", include_bytes!("tools.js")),
+        "/utilities" => ("text/html", include_bytes!("utilities.html")),
+        "/utilities-catalog.js" => ("text/javascript", UTILITIES_SCRIPT.as_bytes()),
+        "/utilities.css" => ("text/css", include_bytes!("utilities.css")),
+        "/utilities-core.js" => (
+            "text/javascript",
+            include_bytes!("utilities-core.js"),
+        ),
+        "/utilities-formats.js" => (
+            "text/javascript",
+            include_bytes!("utilities-formats.js"),
+        ),
+        "/utilities-text.js" => (
+            "text/javascript",
+            include_bytes!("utilities-text.js"),
+        ),
+        "/utilities-crypto.js" => (
+            "text/javascript",
+            include_bytes!("utilities-crypto.js"),
+        ),
+        "/utilities-web.js" => (
+            "text/javascript",
+            include_bytes!("utilities-web.js"),
+        ),
+        "/utilities-development.js" => (
+            "text/javascript",
+            include_bytes!("utilities-development.js"),
+        ),
+        "/utilities-vendor-formats.js" => (
+            "text/javascript",
+            include_bytes!("utilities-vendor-formats.js"),
+        ),
+        "/utilities-vendor-text.js" => (
+            "text/javascript",
+            include_bytes!("utilities-vendor-text.js"),
+        ),
+        "/utilities-vendor-crypto.js" => (
+            "text/javascript",
+            include_bytes!("utilities-vendor-crypto.js"),
+        ),
+        "/utilities-vendor-web.js" => (
+            "text/javascript",
+            include_bytes!("utilities-vendor-web.js"),
+        ),
+        "/utilities-vendor-emoji.js" => (
+            "text/javascript",
+            include_bytes!("utilities-vendor-emoji.js"),
+        ),
+        "/utilities-vendor-password-common.js" => (
+            "text/javascript",
+            include_bytes!("utilities-vendor-password-common.js"),
+        ),
+        "/utilities-vendor-pdf.js" => (
+            "text/javascript",
+            include_bytes!("utilities-vendor-pdf.js"),
+        ),
+        "/utilities-vendor-mime.js" => (
+            "text/javascript",
+            include_bytes!("utilities-vendor-mime.js"),
+        ),
+        "/utilities-pdf.js" => ("text/javascript", include_bytes!("utilities-pdf.js")),
+        "/utilities.js" => ("text/javascript", include_bytes!("utilities.js")),
         "/web3" => ("text/html", include_bytes!("web3.html")),
         "/web3.js" => ("text/javascript", include_bytes!("web3.js")),
         "/workspace.css" => ("text/css", include_bytes!("workspace.css")),

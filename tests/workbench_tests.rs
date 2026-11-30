@@ -384,3 +384,25 @@ async fn ai_request_inspector_reports_local_summary_without_persisting_the_promp
     drop(store);
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn utility_workbench_serves_local_assets_without_workbench_ipc() {
+    use thor::workbench::{asset, command_allowed, UTILITIES_URL};
+
+    let base = "thor://workbench";
+    let document = asset(UTILITIES_URL).unwrap();
+    assert_eq!(document.mime, "text/html");
+    let html = std::str::from_utf8(document.bytes).unwrap();
+    for attribute in ["src=\"/", "href=\"/"] {
+        for value in html.split(attribute).skip(1) {
+            let path = value.split('"').next().unwrap();
+            assert!(asset(&format!("{base}/{path}")).is_some(), "{path}");
+        }
+    }
+    let fragment = format!("{UTILITIES_URL}#json");
+    assert_eq!(asset(&fragment).unwrap().bytes, document.bytes);
+    assert!(!is_tool_document(&fragment, true));
+    let list: WorkbenchCommand =
+        serde_json::from_value(json!({"command":"feature_list"})).unwrap();
+    assert!(!command_allowed(&fragment, true, &list));
+}
