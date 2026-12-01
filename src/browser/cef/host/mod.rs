@@ -12,6 +12,7 @@ mod devtools;
 mod downloads;
 mod expiry;
 mod find;
+mod omnibox;
 mod page_activity;
 mod palette;
 mod popups;
@@ -28,7 +29,7 @@ struct Host {
     cache_root: PathBuf,
     window: Option<Window>,
     content: Option<Panel>,
-    address: Option<Textfield>,
+    omnibox: Option<omnibox::Omnibox>,
     back: Option<LabelButton>,
     forward: Option<LabelButton>,
     tools: Option<Arc<BrowserSideRouter>>,
@@ -54,7 +55,7 @@ pub(super) fn prepare(cache_root: PathBuf) {
             cache_root,
             window: None,
             content: None,
-            address: None,
+            omnibox: None,
             back: None,
             forward: None,
             tools: None,
@@ -173,7 +174,7 @@ fn activate(id: u64) {
             .back()
             .map(|entry| entry.url.clone())
             .unwrap_or_default();
-        Some((views, host.address.clone(), url))
+        Some((views, host.omnibox.clone(), url))
     }) else {
         return;
     };
@@ -185,19 +186,11 @@ fn activate(id: u64) {
         }
     }
     if let Some(address) = address {
-        address.set_text(Some(&CefString::from(display_address(&url))));
+        address.set_address(&url);
     }
     refresh_controls();
     commands::publish();
     expiry::schedule();
-}
-
-fn display_address(url: &str) -> &str {
-    if url == HOME_URL {
-        ""
-    } else {
-        url
-    }
 }
 
 fn refresh_controls() {
@@ -213,19 +206,22 @@ fn refresh_controls() {
                     .map_or(0, |browser| browser.can_go_forward()),
             );
         }
-        if let Some(address) = &host.address {
-            let identity = host
-                .session
-                .active_tab()
-                .and_then(|id| host.session.tab_identity(id).ok())
-                .and_then(|id| host.session.identity(id).ok())
-                .map(|identity| identity.name.as_str())
-                .unwrap_or("Default");
-            address.set_accessible_name(Some(&CefString::from(
-                format!("Address — {identity} identity").as_str(),
-            )));
-        }
     });
+    let address = with_host(|host| {
+        let identity = host
+            .session
+            .active_tab()
+            .and_then(|id| host.session.tab_identity(id).ok())
+            .and_then(|id| host.session.identity(id).ok())
+            .map(|identity| identity.name.as_str())
+            .unwrap_or("Default")
+            .to_owned();
+        host.omnibox.clone().map(|address| (address, identity))
+    })
+    .flatten();
+    if let Some((address, identity)) = address {
+        address.refresh(&identity, current.as_ref());
+    }
 }
 
 #[derive(Clone)]
@@ -453,15 +449,7 @@ fn create_window(window: &Window) -> anyhow::Result<()> {
         home.set_maximum_size(Some(&size));
         home.set_background_color(theme::FIELD);
     }
-    let mut delegate = AddressDelegate::new();
-    let address = textfield_create(Some(&mut delegate))
-        .ok_or_else(|| anyhow::anyhow!("CEF omnibox unavailable"))?;
-    address.set_accessible_name(Some(&CefString::from("Address")));
-    address.set_placeholder_text(Some(&CefString::from("Enter a URL or localhost address")));
-    address.set_font_list(Some(&CefString::from(theme::FONT)));
-    address.set_background_color(theme::FIELD);
-    omnibox.add_child_view(Some(&mut View::from(&address)));
-    omnibox_layout.set_flex_for_view(Some(&mut View::from(&address)), 1);
+    let address = omnibox::Omnibox::create(&omnibox, &omnibox_layout)?;
     let (toolbox, sites) = if cfg!(target_os = "macos") {
         ("⌘+⇧+K", "⌘+K")
     } else {
@@ -490,7 +478,7 @@ fn create_window(window: &Window) -> anyhow::Result<()> {
     with_host(|host| {
         host.window = Some(window.clone());
         host.content = Some(content);
-        host.address = Some(address);
+        host.omnibox = Some(address);
         host.back = back;
         host.forward = forward;
     });
@@ -693,9 +681,9 @@ wrap_display_handler! {
             let url = url.to_string();
             let address = with_host(|host| {
                 let _ = host.session.record_navigation(self.id, &url, "");
-                (host.session.active_tab() == Some(self.id)).then(|| host.address.clone()).flatten()
+                (host.session.active_tab() == Some(self.id)).then(|| host.omnibox.clone()).flatten()
             }).flatten();
-            if let Some(address) = address { address.set_text(Some(&CefString::from(display_address(&url)))); }
+            if let Some(address) = address { address.set_address(&url); }
             refresh_controls();
             commands::publish();
         }
@@ -722,26 +710,6 @@ wrap_button_delegate! {
                     button.set_background_color(color);
                 }
             }
-        }
-    }
-}
-
-wrap_textfield_delegate! {
-    struct AddressDelegate {}
-    impl ViewDelegate {
-        fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 400, height: theme::FIELD_HEIGHT } }
-        fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 150, height: theme::FIELD_HEIGHT } }
-        fn on_focus(&self, _view: Option<&mut View>) { palette::dismiss(); find::close(false); }
-    }
-    impl TextfieldDelegate {
-        fn on_key_event(&self, textfield: Option<&mut Textfield>, event: Option<&KeyEvent>) -> i32 {
-            let (Some(textfield), Some(event)) = (textfield, event) else { return 0; };
-            if shortcut(event) == 1 { return 1; }
-            if !matches!(event.type_, KeyEventType::RAWKEYDOWN | KeyEventType::KEYDOWN) || event.windows_key_code != 13 { return 0; }
-            let url = CefString::from(&textfield.text()).to_string();
-            let url = crate::workbench::navigation_url(&url);
-            if let Some(frame) = active_browser().and_then(|browser| browser.main_frame()) { frame.load_url(Some(&CefString::from(url.as_str()))); }
-            1
         }
     }
 }

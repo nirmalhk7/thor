@@ -36,7 +36,9 @@ func accessibleControl(_ name: String, role: String? = nil) -> AXUIElement? {
         if !visited.insert(CFHash(element)).inserted { continue }
         let labels: [String] = ["AXTitle", "AXDescription"].compactMap { attribute(element, $0) }
         let actualRole: String? = attribute(element, "AXRole")
-        if labels.contains(name) && (role == nil || role == actualRole) {
+        let addressLabel = name.hasPrefix("Address — ") && name.hasSuffix(" identity")
+            && labels.contains { $0.hasPrefix(name + " · ") }
+        if (labels.contains(name) || addressLabel) && (role == nil || role == actualRole) {
             return element
         }
         let children: [AXUIElement] = attribute(element, "AXChildren") ?? []
@@ -221,6 +223,19 @@ func toolbox(_ query: String, _ choice: String, clickChoice: Bool = false, acces
     }
 }
 
+let defaultAddressName = "Address — Default identity"
+
+func currentAddress() throws -> String? {
+    let control = try waitForControl(defaultAddressName)
+    let prefix = defaultAddressName + " · "
+    for key in ["AXTitle", "AXDescription"] {
+        if let label: String = attribute(control, key), label.hasPrefix(prefix) {
+            return String(label.dropFirst(prefix.count))
+        }
+    }
+    return attribute(control, "AXValue")
+}
+
 func navigate(_ page: String, byClick: Bool = false) throws {
     if byClick {
         try clickControl("Address — Default identity", visibleText: "Enter a URL or localhost address")
@@ -293,6 +308,33 @@ check("PR-29-Sites-native-pin-controls") {
     try clickControl("Sites", visibleText: "⌘+K")
     _ = try waitForControl("Search sites")
     try key(53)
+}
+
+check("Address click selects the full URL without Cmd+A") {
+    try navigate("alpha")
+    let url = "http://127.0.0.1:64791/alpha.html"
+    guard try currentAddress() == url else { throw SmokeError("Address preview did not show the current URL") }
+    guard accessibleControl("Verified HTTPS certificate") == nil else {
+        throw SmokeError("Plain HTTP must not show a verified-certificate lock")
+    }
+    try clickControl(defaultAddressName, visibleText: url)
+    _ = try waitForControl(defaultAddressName, role: "AXTextField")
+    NSPasteboard.general.clearContents()
+    try key(8, .maskCommand)
+    guard NSPasteboard.general.string(forType: .string) == url else {
+        throw SmokeError("First address click did not select the full URL")
+    }
+    pause(0.65)
+    try clickControl(defaultAddressName, visibleText: url, role: "AXTextField")
+    NSPasteboard.general.clearContents()
+    try key(8, .maskCommand)
+    guard NSPasteboard.general.string(forType: .string) != url else {
+        throw SmokeError("Second address click should place the caret, not select the full URL")
+    }
+    try key(37, .maskCommand)
+    try paste("http://127.0.0.1:64791/beta.html")
+    try key(36)
+    _ = try matches("Fixture Beta", exact: true)
 }
 
 check("PR-36-bookmarks-and-API") {
@@ -397,8 +439,7 @@ check("New-window-link-isolation") {
     let draft = "Fixture draft survives"
     func checkOpener(_ stage: String) throws {
         _ = try matches("Fixture Opener", exact: true)
-        let address = try waitForControl("Address — Default identity")
-        let url: String? = attribute(address, "AXValue")
+        let url = try currentAddress()
         guard url == "http://127.0.0.1:64791/opener.html" else { throw SmokeError("Opener address changed to \(url ?? "missing") \(stage)") }
         let field = try waitForControl("Draft", role: "AXTextArea")
         let value: String? = attribute(field, "AXValue")
@@ -429,8 +470,7 @@ check("New-window-link-isolation") {
     guard !initialWindows.isEmpty, popupWindows.count == initialWindows.count else {
         throw SmokeError("The popup changed the native window count")
     }
-    let address = try waitForControl("Address — Default identity")
-    let popupURL: String? = attribute(address, "AXValue")
+    let popupURL = try currentAddress()
     guard popupURL == "http://127.0.0.1:64791/popup.html" else { throw SmokeError("The new view does not own the address field") }
     try key(40, .maskCommand)
     _ = try waitForControl("Search sites")

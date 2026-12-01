@@ -57,9 +57,8 @@ fn switch_adjacent_tab(action: &Action) {
 }
 
 fn focus_address() {
-    if let Some(Some(address)) = with_host(|host| host.address.clone()) {
-        address.request_focus();
-        address.select_all(0);
+    if let Some(Some(address)) = with_host(|host| host.omnibox.clone()) {
+        address.focus();
     }
 }
 
