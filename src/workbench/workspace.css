@@ -94,6 +94,7 @@ kbd { font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; padding:
 .feature-list p,.input-note{font-size:12px;color:var(--muted)}
 #features{max-height:calc(100vh - 225px);overflow:auto}
 .feature-choice{display:block;width:100%;padding:12px;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--text);font:inherit;cursor:pointer}
+.feature-choice:focus-visible{outline-offset:-2px}
 .feature-choice small{display:block;margin-top:4px;color:var(--muted);font-size:11px}
 .feature-choice:hover,.feature-choice[aria-pressed=true]{background:var(--raised)}
 .feature-choice[aria-pressed=true]{color:var(--accent)}

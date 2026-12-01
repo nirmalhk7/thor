@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const choices = new Map();
 const drafts = new Map();
+let visibleChoices = [], catalogTabStop = null;
 const noMatches = document.createElement("p");
 noMatches.textContent = "No features match. Try another name or domain.";
 let selected = null, selectionRevision = 0, busy = false;
@@ -42,12 +43,17 @@ function populateList(features) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "feature-choice";
+    button.tabIndex = -1;
     const title = document.createElement("span");
     title.textContent = feature.name;
     const detail = document.createElement("small");
     detail.textContent = `${feature.category} · ${feature.enabled ? feature.status : "Disabled"}`;
     button.append(title, detail);
-    button.addEventListener("click", () => selectFeature(feature));
+    button.addEventListener("focus", () => setCatalogTabStop(button));
+    button.addEventListener("click", () => {
+      setCatalogTabStop(button);
+      selectFeature(feature);
+    });
     const searchText = `${feature.name} ${feature.slug} ${feature.category}`.toLowerCase();
     choices.set(feature.slug, { feature, button, searchText });
     fragment.append(button);
@@ -58,19 +64,53 @@ function populateList(features) {
   syncSelection();
 }
 
+function setCatalogTabStop(button = null) {
+  if (catalogTabStop === button) return;
+  if (catalogTabStop) catalogTabStop.tabIndex = -1;
+  if (button) button.tabIndex = 0;
+  catalogTabStop = button;
+}
+
 function renderList() {
-  const terms = $("feature-search").value.toLowerCase().trim().split(/\s+/);
-  let matches = 0;
+  const search = $("feature-search");
+  const terms = search.value.toLowerCase().trim().split(/\s+/);
+  const focused = document.activeElement;
+  const hadCatalogFocus = visibleChoices.includes(focused);
+  visibleChoices = [];
   for (const { button, searchText } of choices.values()) {
     const visible = terms.every(term => searchText.includes(term));
     if (button.hidden === visible) button.hidden = !visible;
-    if (visible) matches += 1;
+    if (visible) visibleChoices.push(button);
   }
+  const activeChoice = choices.get(selected?.slug)?.button;
+  if (visibleChoices.includes(focused)) setCatalogTabStop(focused);
+  else {
+    setCatalogTabStop(visibleChoices.includes(activeChoice) ? activeChoice : visibleChoices[0]);
+    if (hadCatalogFocus) search.focus();
+  }
+  const matches = visibleChoices.length;
   noMatches.hidden = matches !== 0;
   const count = $("feature-count");
   const label = `${matches} of ${choices.size} registered features`;
   if (count.textContent !== label) count.textContent = label;
 }
+
+$("features").addEventListener("keydown", event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const index = visibleChoices.indexOf(event.target);
+  if (index === -1) return;
+  const last = visibleChoices.length - 1;
+  let next;
+  switch (event.key) {
+    case "ArrowUp": next = Math.max(index - 1, 0); break;
+    case "ArrowDown": next = Math.min(index + 1, last); break;
+    case "Home": next = 0; break;
+    case "End": next = last; break;
+    default: return;
+  }
+  event.preventDefault();
+  visibleChoices[next].focus();
+});
 
 function updateExampleButton() {
   const input = $("feature-payload").value.trim();
@@ -172,7 +212,10 @@ function selectMenuFeature() {
   const choice = choices.get(slug);
   if (choice) {
     selectFeature(choice.feature);
-    choice.button.scrollIntoView({block:"nearest"});
+    if (visibleChoices.includes(choice.button)) {
+      if (!visibleChoices.includes(document.activeElement)) setCatalogTabStop(choice.button);
+      choice.button.scrollIntoView({block:"nearest"});
+    }
   } else {
     selectFeature(null);
     status("Feature unavailable. Choose a registered feature.", true);
