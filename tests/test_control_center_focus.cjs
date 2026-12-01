@@ -75,7 +75,7 @@ async function openControlCenter() {
   }));
   const calls = [];
   const window = Object.assign(new EventTarget(), {
-    location: { hash: "" },
+    location: { hash: "", replace(fragment) { this.hash = fragment; } },
     cefQuery({ request, onSuccess, onFailure }) {
       const command = JSON.parse(request);
       if (command.command === "feature_list") {

@@ -60,9 +60,10 @@ class ControlCenterUiTests(unittest.TestCase):
                          input:window.inputContracts["perf-budgets"]},
                         {name:"Contract Testing", slug:"contract-testing", category:"QA", enabled:true, status:"Ready",
                          input:window.inputContracts["contract-testing"]},
-                        ...Array.from({length:140}, (_, index) => ({
-                            name:"Fixture " + (index + 5), slug:"fixture-" + (index + 5),
-                            category:"Frontend", enabled:index !== 139, status:"Ready"
+                        {name:"Trace Diff", slug:"trace-diff", category:"Performance", enabled:true, status:"Ready"},
+                        ...Array.from({length:139}, (_, index) => ({
+                            name:"Fixture " + (index + 6), slug:"fixture-" + (index + 6),
+                            category:"Frontend", enabled:index !== 138, status:"Ready"
                         }))
                     ]));
                     return;
@@ -248,6 +249,39 @@ class ControlCenterUiTests(unittest.TestCase):
         first.click()
         self.expect(payload).to_have_value('{"editedAgain":true}')
         self.expect(result).to_be_empty()
+
+    def test_sidebar_selection_updates_fragment_for_copy_and_reload(self):
+        self.page.goto(f"{self.url}#contract-testing")
+        heading = self.page.get_by_role("heading", level=1)
+        self.expect(heading).to_have_text("Contract Testing")
+        payload = self.page.get_by_label("Input JSON")
+        payload.fill('{"contractDraft":true}')
+
+        search = self.page.get_by_label("Find a feature")
+        search.fill("Trace Diff")
+        trace_diff = self.page.get_by_role("button", name="Trace Diff Performance · Ready")
+        trace_diff.click()
+        self.expect(heading).to_have_text("Trace Diff")
+        self.expect(self.page).to_have_url(f"{self.url}#trace-diff")
+        payload.fill('{"traceDraft":true}')
+
+        # A fragment change is how Toolbox selects a tool in the open page.
+        self.page.evaluate("location.hash = 'contract-testing'")
+        self.expect(heading).to_have_text("Contract Testing")
+        self.expect(payload).to_have_value('{"contractDraft":true}')
+        trace_diff.click()
+        self.expect(payload).to_have_value('{"traceDraft":true}')
+        copied_url = self.page.url
+        self.assertEqual(copied_url, f"{self.url}#trace-diff")
+
+        self.page.reload()
+        self.expect(heading).to_have_text("Trace Diff")
+        self.expect(payload).to_have_value("{}")
+        self.page.goto("about:blank")
+        self.page.goto(copied_url)
+        self.expect(heading).to_have_text("Trace Diff")
+        self.page.evaluate("location.hash = ''")
+        self.expect(heading).to_have_text("Developer Control Center")
 
     def test_feature_contract_loads_example_only_on_request(self):
         payload = self.page.get_by_label("Input JSON")

@@ -53,6 +53,8 @@ function populateList(features) {
     button.addEventListener("click", () => {
       setCatalogTabStop(button);
       selectFeature(feature);
+      const fragment = `#${feature.slug}`;
+      if (window.location.hash !== fragment) window.location.replace(fragment);
     });
     const searchText = `${feature.name} ${feature.slug} ${feature.category}`.toLowerCase();
     choices.set(feature.slug, { feature, button, searchText });
@@ -208,7 +210,10 @@ $("feature-form").addEventListener("submit", async event => {
 
 function selectMenuFeature() {
   const slug = window.location.hash.slice(1);
-  if (!slug) return;
+  if (!slug) {
+    selectFeature(null);
+    return;
+  }
   const choice = choices.get(slug);
   if (choice) {
     selectFeature(choice.feature);
