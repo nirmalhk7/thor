@@ -17,6 +17,14 @@ cat > "$fixtures/opener.html" <<'HTML'
 HTML
 printf '<title>Fixture Beta</title><h1 style="font-size:48px">Fixture Beta</h1>' > "$fixtures/beta.html"
 printf '<title>Fixture Popup</title><h1 style="font-size:48px">Fixture Popup</h1>' > "$fixtures/popup.html"
+for title in Zoomfirst Zoomsecond; do
+  page=$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]')
+  cat > "$fixtures/$page.html" <<HTML
+<!doctype html><title>Fixture $title</title>
+<h1 style="font-size:48px">Fixture $title</h1>
+<button style="width:200px;height:44px">Zoom measurement</button>
+HTML
+done
 printf '{"message":"thor-local-smoke-ok"}\n' > "$fixtures/response.json"
 python3 -m http.server 64791 --bind 127.0.0.1 --directory "$fixtures" > "$report/fixture.log" 2>&1 &
 server_pid=$!

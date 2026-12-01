@@ -89,6 +89,9 @@ pub(super) fn toolbox() -> Vec<PaletteItem> {
         ),
         ("extensions", "Extensions", "", "Browser"),
         ("inspect", "Inspect page", "", "Current page"),
+        ("zoom_in", "Zoom in", "", "Current page"),
+        ("zoom_out", "Zoom out", "", "Current page"),
+        ("zoom_reset", "Reset page zoom", "", "Current page"),
         ("bookmark", "Bookmark current page", "", "Saved to Thor"),
         ("new_tab", "New tab", HOME_URL, "Browse"),
     ]

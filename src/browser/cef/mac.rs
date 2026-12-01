@@ -1,21 +1,27 @@
 use std::cell::Cell;
 
+use super::host::Action;
 use ::cef::application_mac::{CefAppProtocol, CrAppControlProtocol, CrAppProtocol};
+use ::cef::ZoomCommand;
 use objc2::runtime::{AnyObject, Bool, NSObjectProtocol};
 use objc2::{define_class, msg_send, ClassType, DefinedClass, MainThreadMarker};
 use objc2_app_kit::{NSApp, NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
 use objc2_cef as objc2;
 
-fn shortcut_action(key_code: u16, modifiers: NSEventModifierFlags) -> Option<super::host::Action> {
+fn shortcut_action(key_code: u16, modifiers: NSEventModifierFlags) -> Option<Action> {
     if !modifiers.contains(NSEventModifierFlags::Command) {
         return None;
     }
+    let plain = !modifiers.intersects(NSEventModifierFlags::Shift | NSEventModifierFlags::Option);
     match key_code {
-        40 if modifiers.contains(NSEventModifierFlags::Shift) => Some(super::host::Action::Toolbox),
-        40 => Some(super::host::Action::Sites),
-        3 if !modifiers.intersects(NSEventModifierFlags::Shift | NSEventModifierFlags::Option) => {
-            Some(super::host::Action::Find)
+        40 if modifiers.contains(NSEventModifierFlags::Shift) => Some(Action::Toolbox),
+        40 => Some(Action::Sites),
+        3 if plain => Some(Action::Find),
+        24 | 69 if !modifiers.contains(NSEventModifierFlags::Option) => {
+            Some(Action::Zoom(ZoomCommand::IN))
         }
+        27 | 78 if plain => Some(Action::Zoom(ZoomCommand::OUT)),
+        29 | 82 if plain => Some(Action::Zoom(ZoomCommand::RESET)),
         _ => None,
     }
 }
@@ -48,6 +54,25 @@ mod tests {
         ));
         assert!(shortcut_action(3, command | NSEventModifierFlags::Shift).is_none());
         assert!(shortcut_action(3, command | NSEventModifierFlags::Option).is_none());
+    }
+
+    #[test]
+    fn command_plus_minus_and_zero_zoom_the_page() {
+        let command = NSEventModifierFlags::Command;
+        for (key, modifiers, expected) in [
+            (24, command, ZoomCommand::IN),
+            (24, command | NSEventModifierFlags::Shift, ZoomCommand::IN),
+            (27, command, ZoomCommand::OUT),
+            (29, command, ZoomCommand::RESET),
+            (69, command, ZoomCommand::IN),
+            (78, command, ZoomCommand::OUT),
+            (82, command, ZoomCommand::RESET),
+        ] {
+            assert!(
+                matches!(shortcut_action(key, modifiers), Some(Action::Zoom(actual)) if actual == expected)
+            );
+            assert!(shortcut_action(key, NSEventModifierFlags::empty()).is_none());
+        }
     }
 }
 

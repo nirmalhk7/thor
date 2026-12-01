@@ -238,6 +238,7 @@ pub(super) enum Action {
     Home,
     Inspect,
     Find,
+    Zoom(ZoomCommand),
     FocusAddress,
     NextTab,
     PreviousTab,
@@ -331,6 +332,7 @@ fn shortcut_action(event: &KeyEvent) -> Option<Action> {
     };
     let control = sys::cef_event_flags_t::EVENTFLAG_CONTROL_DOWN.0;
     let shift = sys::cef_event_flags_t::EVENTFLAG_SHIFT_DOWN.0;
+    let alt = sys::cef_event_flags_t::EVENTFLAG_ALT_DOWN.0;
     if event.windows_key_code == 9 && event.modifiers & control != 0 {
         return Some(if event.modifiers & shift != 0 {
             Action::PreviousTab
@@ -347,12 +349,11 @@ fn shortcut_action(event: &KeyEvent) -> Option<Action> {
         76 => Some(Action::FocusAddress),
         219 if event.modifiers & shift != 0 => Some(Action::PreviousTab),
         221 if event.modifiers & shift != 0 => Some(Action::NextTab),
-        73 if event.modifiers & sys::cef_event_flags_t::EVENTFLAG_ALT_DOWN.0 != 0 => {
-            Some(Action::Inspect)
-        }
-        70 if event.modifiers & (sys::cef_event_flags_t::EVENTFLAG_ALT_DOWN.0 | shift) == 0 => {
-            Some(Action::Find)
-        }
+        73 if event.modifiers & alt != 0 => Some(Action::Inspect),
+        70 if event.modifiers & (alt | shift) == 0 => Some(Action::Find),
+        187 | 107 if event.modifiers & alt == 0 => Some(Action::Zoom(ZoomCommand::IN)),
+        189 | 109 if event.modifiers & (alt | shift) == 0 => Some(Action::Zoom(ZoomCommand::OUT)),
+        48 | 96 if event.modifiers & (alt | shift) == 0 => Some(Action::Zoom(ZoomCommand::RESET)),
         84 => Some(Action::New),
         87 => Some(Action::Close),
         82 => Some(Action::Reload),

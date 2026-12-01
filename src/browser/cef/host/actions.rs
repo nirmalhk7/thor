@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn perform(action: &Action) {
-    if !matches!(action, Action::Sites | Action::Toolbox) {
+    if !matches!(action, Action::Sites | Action::Toolbox | Action::Zoom(_)) {
         palette::close();
     }
     match action {
@@ -81,6 +81,11 @@ fn perform_browser_action(action: &Action) {
             Action::Back => browser.go_back(),
             Action::Forward => browser.go_forward(),
             Action::Reload => browser.reload(),
+            Action::Zoom(command) => {
+                if let Some(host) = browser.host() {
+                    host.zoom(*command);
+                }
+            }
             Action::Close => {
                 if let Some(host) = browser.host() {
                     host.close_browser(0);

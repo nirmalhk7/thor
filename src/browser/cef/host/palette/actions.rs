@@ -195,6 +195,9 @@ wrap_task! {
 fn choose_tool(item: PaletteItem) {
     match item.id.as_str() {
         "inspect" => perform(&Action::Inspect),
+        "zoom_in" => perform(&Action::Zoom(ZoomCommand::IN)),
+        "zoom_out" => perform(&Action::Zoom(ZoomCommand::OUT)),
+        "zoom_reset" => perform(&Action::Zoom(ZoomCommand::RESET)),
         "new_tab" => perform(&Action::New),
         "bookmark" => bookmark_current_page(),
         "api" => perform(&Action::OpenTool(item.path_or_url)),

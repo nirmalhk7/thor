@@ -328,6 +328,52 @@ check("PR-36-bookmarks-and-API") {
     }
 }
 
+check("Native page zoom") {
+    func width(_ control: String) throws -> CGFloat {
+        let element = try waitForControl(control)
+        guard let value: AXValue = attribute(element, "AXSize") else {
+            throw SmokeError("Could not read the size of \(control)")
+        }
+        var size = CGSize.zero
+        guard AXValueGetValue(value, .cgSize, &size), size.width > 0 else {
+            throw SmokeError("Invalid size for \(control)")
+        }
+        return size.width
+    }
+    func verifyPageWidth(_ description: String, _ compare: (CGFloat) -> Bool) throws {
+        let deadline = Date().addingTimeInterval(5)
+        repeat {
+            if try compare(width("Zoom measurement")) { return }
+            pause(0.1)
+        } while Date() < deadline
+        throw SmokeError("Rendered page did not \(description)")
+    }
+    for page in ["zoomfirst", "zoomsecond"] {
+        try navigate(page)
+        let baseline = try width("Zoom measurement")
+        let sitesWidth = try width("Sites")
+        try clickControl("Zoom measurement", visibleText: "Zoom measurement")
+        try key(24, page == "zoomfirst" ? .maskCommand : [.maskCommand, .maskShift])
+        try verifyPageWidth("grow after the zoom shortcut") { $0 > baseline + 5 }
+        try key(29, .maskCommand)
+        try verifyPageWidth("return to 100% after the reset shortcut") { abs($0 - baseline) <= 1 }
+        try key(27, .maskCommand)
+        try verifyPageWidth("shrink after the zoom-out shortcut") { $0 < baseline - 5 }
+        try toolbox("reset page zoom", "Reset page zoom")
+        try verifyPageWidth("return to 100% after the Toolbox action") { abs($0 - baseline) <= 1 }
+        try toolbox("zoom in", "Zoom in")
+        try verifyPageWidth("grow after the Toolbox action") { $0 > baseline + 5 }
+        try toolbox("zoom out", "Zoom out")
+        try verifyPageWidth("return to 100% after zooming out") { abs($0 - baseline) <= 1 }
+        guard try abs(width("Sites") - sitesWidth) <= 1 else {
+            throw SmokeError("Page zoom changed the native toolbar")
+        }
+        try clickControl("Sites", visibleText: "⌘+K")
+        _ = try waitForControl("Search sites")
+        try key(53)
+    }
+}
+
 check("Find-in-Page") {
     func findNeedle() throws {
         let input = try waitForControl("Find in page")
