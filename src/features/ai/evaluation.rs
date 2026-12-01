@@ -35,15 +35,16 @@ impl AiEngine {
     pub fn deterministic_replay(&self, outputs: &[String], temperature: f64) -> ReplayReport {
         let mut distinct = std::collections::HashSet::new();
         for o in outputs {
-            distinct.insert(o.clone());
+            distinct.insert(o);
         }
-        let deterministic = distinct.len() <= 1;
+        let deterministic = (outputs.len() >= 2).then_some(distinct.len() == 1);
         let expected_deterministic = temperature <= f64::EPSILON;
         let verdict = match (deterministic, expected_deterministic) {
-            (true, true) => "OK: deterministic as expected",
-            (false, true) => "VIOLATION: temperature=0 but outputs diverged",
-            (true, false) => "STABLE: deterministic despite temperature>0",
-            (false, false) => "OK: variation expected at temperature>0",
+            (None, _) => "Insufficient evidence: at least two runs are required",
+            (Some(true), true) => "OK: deterministic as expected",
+            (Some(false), true) => "VIOLATION: temperature=0 but outputs diverged",
+            (Some(true), false) => "STABLE: deterministic despite temperature>0",
+            (Some(false), false) => "OK: variation expected at temperature>0",
         };
         ReplayReport {
             runs: outputs.len(),

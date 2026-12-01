@@ -170,7 +170,7 @@
   "contract-validation": {
     "fields": [
       {"name": "value", "type": "any JSON", "requirement": "Required", "description": "Captured value to validate."},
-      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Expected type, properties, and required fields."}
+      {"name": "schema", "type": "JSON Schema object or boolean", "requirement": "Required", "description": "Supports boolean schemas and object schemas with type, required, properties, items, and additionalProperties. Other keywords produce errors, including inside nested schemas."}
     ],
     "example": {"value": {"ok": true}, "schema": {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}}
   },
@@ -682,7 +682,7 @@
   },
   "contract-testing": {
     "fields": [
-      {"name": "interactions", "type": "non-empty array of objects", "requirement": "Required", "description": "Each expectation has description, method, and path strings, plus an integer expected_status. The optional response_schema object supports type, required, properties, and items."},
+      {"name": "interactions", "type": "non-empty array of objects", "requirement": "Required", "description": "Each expectation has description, method, and path strings, plus an integer expected_status. The optional response_schema supports the same JSON Schema subset as Contract Validation."},
       {"name": "actuals", "type": "array of objects", "requirement": "Required", "description": "Each captured exchange has method and path strings and an integer status. Include a JSON body when the matching expectation specifies response_schema. Use an explicit JSON null for a captured null body."}
     ],
     "example": {"interactions": [{"description": "Read fixture", "method": "GET", "path": "/fixture", "expected_status": 200, "response_schema": {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}}], "actuals": [{"method": "GET", "path": "/fixture", "status": 200, "body": {"ok": true}}]}
@@ -912,7 +912,7 @@
   "json-schema-guard": {
     "fields": [
       {"name": "value", "type": "any JSON", "requirement": "Required", "description": "Captured output to validate."},
-      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Expected output schema."}
+      {"name": "schema", "type": "JSON Schema object or boolean", "requirement": "Required", "description": "Supports boolean schemas and object schemas with type, required, properties, items, and additionalProperties. Other keywords produce errors, including inside nested schemas."}
     ],
     "example": {"value": {"title": "Catalog"}, "schema": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string"}}}}
   },

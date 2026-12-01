@@ -245,7 +245,8 @@ pub struct LlmLoadReport {
 pub struct ReplayReport {
     pub runs: usize,
     pub distinct_outputs: usize,
-    pub deterministic: bool,
+    /// No verdict is available until two runs have been compared.
+    pub deterministic: Option<bool>,
     pub expected_deterministic: bool,
     pub verdict: String,
 }
@@ -767,7 +768,7 @@ mod tests {
         let violation = e.deterministic_replay(&["a".into(), "b".into()], 0.0);
         assert!(violation.verdict.starts_with("VIOLATION"));
         let ok = e.deterministic_replay(&["a".into(), "a".into()], 0.0);
-        assert!(ok.deterministic);
+        assert_eq!(ok.deterministic, Some(true));
     }
 
     #[test]

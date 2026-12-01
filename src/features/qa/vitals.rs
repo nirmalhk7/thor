@@ -8,8 +8,10 @@ impl QaEngine {
         budgets: &PerformanceBudgets,
     ) -> VitalsGateResult {
         let mut failures = Vec::new();
+        let mut checked = 0;
         let mut gate = |name: &str, actual: f64, budget: Option<f64>| {
-            if let Some(b) = budget {
+            if let Some(b) = budget.filter(|_| !vitals.synthetic) {
+                checked += 1;
                 if actual > b {
                     failures.push(format!("{name} {actual:.1} > budget {b:.1}"));
                 }
@@ -21,7 +23,8 @@ impl QaEngine {
         gate("TBT", vitals.tbt_ms, budgets.max_tbt_ms);
         gate("TTFB", vitals.ttfb_ms, budgets.max_ttfb_ms);
         VitalsGateResult {
-            passed: failures.is_empty(),
+            checked,
+            passed: checked > 0 && failures.is_empty(),
             failures,
         }
     }

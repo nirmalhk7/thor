@@ -131,6 +131,8 @@ pub struct IdentityFixture {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VitalsGateResult {
+    #[serde(default)]
+    pub checked: usize,
     pub passed: bool,
     pub failures: Vec<String>,
 }
@@ -211,8 +213,11 @@ pub struct PlaywrightTraceExport {
 pub struct DeterminismReport {
     pub runs: usize,
     pub distinct_outputs: usize,
-    pub deterministic: bool,
-    pub majority_ratio: f64,
+    /// No verdict is available until two runs have been compared.
+    pub deterministic: Option<bool>,
+    pub majority_ratio: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insufficient_evidence: Option<String>,
 }
 
 /// Outcome of replaying a scenario N times to surface flakiness.
@@ -584,12 +589,12 @@ mod tests {
         let e = QaEngine::new();
         let base = vec![10u8; 128];
         let same = base.clone();
-        assert!(e.visual_regression(&base, &same, 0.01).passed);
+        assert!(e.visual_regression(&base, &same, 0.01).unwrap().passed);
         let mut changed = base.clone();
         for b in changed.iter_mut().take(64) {
             *b = 200;
         }
-        let diff = e.visual_regression(&base, &changed, 0.1);
+        let diff = e.visual_regression(&base, &changed, 0.1).unwrap();
         assert!(!diff.passed);
         assert!(diff.pixel_diff_ratio > 0.1);
     }
@@ -702,11 +707,11 @@ mod tests {
     fn test_determinism_harness() {
         let e = QaEngine::new();
         let det = e.determinism(&["a".into(), "a".into(), "a".into()]);
-        assert!(det.deterministic);
+        assert_eq!(det.deterministic, Some(true));
         let nondet = e.determinism(&["a".into(), "b".into(), "a".into()]);
-        assert!(!nondet.deterministic);
+        assert_eq!(nondet.deterministic, Some(false));
         assert_eq!(nondet.distinct_outputs, 2);
-        assert!((nondet.majority_ratio - 2.0 / 3.0).abs() < 1e-6);
+        assert!((nondet.majority_ratio.unwrap() - 2.0 / 3.0).abs() < 1e-6);
     }
 
     #[test]
@@ -741,11 +746,13 @@ mod tests {
             width: 2,
             height: 2,
         }];
-        let masked = e.visual_regression_masked(&base, &cand, 4, 0.01, &masks);
+        let masked = e
+            .visual_regression_masked(&base, &cand, 4, 0.01, &masks)
+            .unwrap();
         assert_eq!(masked.masked_pixels, 4);
         assert!(masked.passed, "masked diff should pass: {masked:?}");
         // Without the mask the same change fails.
-        let unmasked = e.visual_regression(&base, &cand, 0.01);
+        let unmasked = e.visual_regression(&base, &cand, 0.01).unwrap();
         assert!(!unmasked.passed);
     }
 

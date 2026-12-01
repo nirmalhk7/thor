@@ -13,15 +13,19 @@ impl QaEngine {
         let mut failures = Vec::new();
         let mut verified = 0;
         for expected in interactions {
-            let matched = actuals.iter().find(|a| {
+            let mut matches = actuals.iter().filter(|a| {
                 a.method.eq_ignore_ascii_case(&expected.method) && a.path == expected.path
             });
-            match matched {
-                None => failures.push(format!(
+            match (matches.next(), matches.next()) {
+                (None, _) => failures.push(format!(
                     "no actual interaction for {} {}",
                     expected.method, expected.path
                 )),
-                Some(actual) => {
+                (Some(_), Some(_)) => failures.push(format!(
+                    "{} {}: multiple observed responses match; supply only the intended capture",
+                    expected.method, expected.path
+                )),
+                (Some(actual), None) => {
                     verified += 1;
                     if actual.status != expected.expected_status {
                         failures.push(format!(
@@ -81,7 +85,18 @@ impl QaEngine {
                             breaking: true,
                         });
                     }
-                    if let (Some(schema), Some(body)) = (&expected.response_schema, &actual.body) {
+                    if let Some(schema) = &expected.response_schema {
+                        let Some(body) = &actual.body else {
+                            changes.push(ContractDriftChange {
+                                path: format!("{} {}", expected.method, expected.path),
+                                kind: "missing-response-body".into(),
+                                detail:
+                                    "observed response body is missing; expected JSON to validate"
+                                        .into(),
+                                breaking: true,
+                            });
+                            continue;
+                        };
                         let errs = crate::features::backend::BackendEngine::new()
                             .validate_contract(body, schema);
                         for e in errs {

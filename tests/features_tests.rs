@@ -748,7 +748,7 @@ fn test_qa_group_registered_and_executes() {
     );
     // 3. Visual Regression
     let base = vec![10u8; 64];
-    assert!(qe.visual_regression(&base, &base, 0.01).passed);
+    assert!(qe.visual_regression(&base, &base, 0.01).unwrap().passed);
     // 4. Identity Fixtures
     let mut fx = qa::IdentityFixture {
         name: "admin".into(),
@@ -804,7 +804,10 @@ fn test_qa_group_registered_and_executes() {
     qe.record_trace_frame("login", "fill", "fill", "<input>");
     assert_eq!(qe.trace_frames("login").len(), 1);
     // 11. Determinism Harness
-    assert!(qe.determinism(&["a".into(), "a".into()]).deterministic);
+    assert_eq!(
+        qe.determinism(&["a".into(), "a".into()]).deterministic,
+        Some(true)
+    );
     // 12. Authz Matrix Tests
     let cases = qe.generate_authz_tests(&[("admin".to_string(), "/admin".to_string(), true)]);
     assert!(qe

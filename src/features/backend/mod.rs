@@ -10,7 +10,7 @@ mod auth;
 mod cache;
 mod chain;
 mod chaos;
-mod contracts;
+pub(in crate::features) mod contracts;
 mod database;
 mod headers;
 mod mocks;

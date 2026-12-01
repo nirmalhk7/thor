@@ -522,6 +522,8 @@ pub struct CompressionFlag {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompressionBudgetReport {
+    #[serde(default)]
+    pub checked: usize,
     pub entries: usize,
     pub total_transfer_bytes: u64,
     pub total_decoded_bytes: u64,
@@ -547,6 +549,8 @@ pub struct MediaResource {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaWeightReport {
+    #[serde(default)]
+    pub checked: usize,
     pub total_image_bytes: u64,
     pub total_video_bytes: u64,
     pub lcp_media_bytes: u64,

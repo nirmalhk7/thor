@@ -703,7 +703,7 @@ fn test_qa_visual_regression_mask_skips_regions() {
 
     let qe = qa::QaEngine::new();
     // Without masking the change fails a tight threshold.
-    let unmasked = qe.visual_regression(&baseline, &candidate, 0.01);
+    let unmasked = qe.visual_regression(&baseline, &candidate, 0.01).unwrap();
     assert!(!unmasked.passed, "unmasked diff should fail");
     assert_eq!(unmasked.masked_pixels, 0);
 
@@ -715,7 +715,9 @@ fn test_qa_visual_regression_mask_skips_regions() {
         width: 3,
         height: 3,
     };
-    let masked = qe.visual_regression_masked(&baseline, &candidate, width, 0.01, &[mask]);
+    let masked = qe
+        .visual_regression_masked(&baseline, &candidate, width, 0.01, &[mask])
+        .unwrap();
     assert!(masked.passed, "masked diff should pass: {:?}", masked);
     assert_eq!(masked.masked_pixels, 9, "3x3 region excluded");
     assert!(masked.pixel_diff_ratio < unmasked.pixel_diff_ratio);

@@ -24,25 +24,18 @@ impl QaEngine {
     /// Given output fingerprints across repeated runs, report determinism.
     pub fn determinism(&self, outputs: &[String]) -> DeterminismReport {
         let runs = outputs.len();
-        if runs == 0 {
-            return DeterminismReport {
-                runs: 0,
-                distinct_outputs: 0,
-                deterministic: true,
-                majority_ratio: 1.0,
-            };
-        }
         let mut counts: HashMap<&String, usize> = HashMap::new();
         for o in outputs {
             *counts.entry(o).or_default() += 1;
         }
         let distinct = counts.len();
-        let majority = counts.values().copied().max().unwrap_or(0);
+        let majority = counts.values().copied().max();
         DeterminismReport {
             runs,
             distinct_outputs: distinct,
-            deterministic: distinct == 1,
-            majority_ratio: majority as f64 / runs as f64,
+            deterministic: (runs >= 2).then_some(distinct == 1),
+            majority_ratio: majority.map(|count| count as f64 / runs as f64),
+            insufficient_evidence: (runs < 2).then(|| "At least two runs are required".into()),
         }
     }
 

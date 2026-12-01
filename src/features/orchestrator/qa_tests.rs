@@ -1,5 +1,5 @@
 use super::qa;
-use super::{json, ok, op, opt, opt_str, opt_vec, req, reqv, str_req, FeatureEngine, Value};
+use super::{checked_opt, json, ok, op, opt, opt_str, req, reqv, str_req, FeatureEngine, Value};
 
 pub(in crate::features) fn resilient_locators(
     f: &FeatureEngine,
@@ -26,16 +26,16 @@ pub(in crate::features) fn visual_regression(
 ) -> Result<Value, String> {
     let baseline: Vec<u8> = req(p, "baseline")?;
     let candidate: Vec<u8> = req(p, "candidate")?;
-    let threshold = opt(p, "threshold").unwrap_or(0.01);
-    match opt_vec::<qa::MaskRegion>(p, "mask_regions") {
+    let threshold = checked_opt(p, "threshold")?.unwrap_or(0.01);
+    match checked_opt::<Vec<qa::MaskRegion>>(p, "mask_regions")? {
         Some(masks) => ok(f.qa().visual_regression_masked(
             &baseline,
             &candidate,
-            opt(p, "width").unwrap_or(0),
+            checked_opt(p, "width")?.unwrap_or(0),
             threshold,
             &masks,
-        )),
-        None => ok(f.qa().visual_regression(&baseline, &candidate, threshold)),
+        )?),
+        None => ok(f.qa().visual_regression(&baseline, &candidate, threshold)?),
     }
 }
 
@@ -74,5 +74,24 @@ pub(in crate::features) fn real_vitals_gates(
     f: &FeatureEngine,
     p: &Value,
 ) -> Result<Value, String> {
-    ok(f.qa().vitals_gate(&req(p, "vitals")?, &req(p, "budgets")?))
+    let vitals: crate::load::BrowserMetrics = req(p, "vitals")?;
+    let raw = req::<serde_json::Map<String, Value>>(p, "budgets")?;
+    for name in raw.keys() {
+        if !matches!(
+            name.as_str(),
+            "max_lcp_ms" | "max_inp_ms" | "max_cls" | "max_tbt_ms" | "max_ttfb_ms"
+        ) {
+            return Err(format!("Unsupported Real Vitals Gates threshold: {name}"));
+        }
+    }
+    let report = f.qa().vitals_gate(&vitals, &req(p, "budgets")?);
+    if report.checked == 0 {
+        let reason = if vitals.synthetic {
+            "Insufficient evidence: supply measured browser vitals."
+        } else {
+            "Insufficient evidence: supply at least one supported vitals threshold."
+        };
+        return Err(reason.into());
+    }
+    ok(report)
 }

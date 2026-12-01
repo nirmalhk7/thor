@@ -594,7 +594,7 @@ Local example
 `contract-validation`
 
 - `value` (any JSON, required). Captured value to validate.
-- `schema` (JSON Schema object, required). Expected type, properties, and required fields.
+- `schema` (JSON Schema object or boolean, required). Supports boolean schemas and object schemas with type, required, properties, items, and additionalProperties. Other keywords produce errors, including inside nested schemas.
 
 Local example
 
@@ -2328,7 +2328,7 @@ Local example
 
 `contract-testing`
 
-- `interactions` (non-empty array of objects, required). Each expectation has description, method, and path strings, plus an integer expected_status. The optional response_schema object supports type, required, properties, and items.
+- `interactions` (non-empty array of objects, required). Each expectation has description, method, and path strings, plus an integer expected_status. The optional response_schema supports the same JSON Schema subset as Contract Validation.
 - `actuals` (array of objects, required). Each captured exchange has method and path strings and an integer status. Include a JSON body when the matching expectation specifies response_schema. Use an explicit JSON null for a captured null body.
 
 Local example
@@ -3072,7 +3072,7 @@ Local example
 `json-schema-guard`
 
 - `value` (any JSON, required). Captured output to validate.
-- `schema` (JSON Schema object, required). Expected output schema.
+- `schema` (JSON Schema object or boolean, required). Supports boolean schemas and object schemas with type, required, properties, items, and additionalProperties. Other keywords produce errors, including inside nested schemas.
 
 Local example
 
