@@ -16,7 +16,13 @@ pub(super) fn sites(session: &BrowserSession, bookmarks: Vec<PaletteItem>) -> Ve
     let mut items: Vec<_> = session
         .sites_summaries()
         .into_iter()
-        .map(open_page_item)
+        .map(|tab| {
+            let identity = session
+                .identity(tab.identity_id)
+                .ok()
+                .filter(|entry| entry.id != 0);
+            open_page_item(tab, identity.map(|entry| entry.name.as_str()))
+        })
         .collect();
     if let Some(active) = session.active_tab() {
         if let Ok(history) = session.history(active) {
@@ -39,7 +45,7 @@ pub(super) fn sites(session: &BrowserSession, bookmarks: Vec<PaletteItem>) -> Ve
     items
 }
 
-fn open_page_item(tab: TabSummary) -> PaletteItem {
+fn open_page_item(tab: TabSummary, identity: Option<&str>) -> PaletteItem {
     let title = match (tab.title.is_empty(), tab.url.is_empty()) {
         (true, true) => "New page",
         (true, false) => &tab.url,
@@ -56,8 +62,36 @@ fn open_page_item(tab: TabSummary) -> PaletteItem {
         },
         PaletteItemType::Tab,
     );
+    if let Some(identity) = identity {
+        page.category.push_str(" · ");
+        page.category.push_str(identity);
+    }
     page.badge = tab.pinned.then(|| "Pinned".into());
     page
+}
+
+pub(super) fn identities(session: &BrowserSession) -> Vec<PaletteItem> {
+    let active = session
+        .active_tab()
+        .and_then(|page| session.tab_identity(page).ok());
+    session
+        .identities()
+        .into_iter()
+        .filter(|entry| !entry.disposable)
+        .map(|entry| {
+            item(
+                &format!("identity_{}", entry.id),
+                &entry.name,
+                "",
+                if active == Some(entry.id) {
+                    "Current identity"
+                } else {
+                    "Persistent identity"
+                },
+                PaletteItemType::Action,
+            )
+        })
+        .collect()
 }
 
 pub(super) fn toolbox() -> Vec<PaletteItem> {

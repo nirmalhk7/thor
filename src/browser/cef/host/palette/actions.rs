@@ -106,11 +106,56 @@ fn choose(mode: Mode, item: PaletteItem) {
     if !still_available {
         return;
     }
+    if mode == Mode::Identities {
+        choose_identity(item);
+        return;
+    }
     close();
     match mode {
         Mode::Sites => choose_site(item),
         Mode::Toolbox | Mode::Security => choose_tool(item),
-        Mode::Extensions => {}
+        Mode::Extensions | Mode::Identities => {}
+    }
+}
+
+fn choose_identity(item: PaletteItem) {
+    let id = if item.id == "create_identity" {
+        let result = with_host(|host| {
+            anyhow::ensure!(
+                !host.identities_unavailable,
+                "Identity registry is unavailable"
+            );
+            host.session
+                .create_persistent_identity(&host.cache_root, &item.path_or_url)
+        });
+        match result {
+            Some(Ok(id)) => {
+                super::refresh_identities();
+                id
+            }
+            Some(Err(error)) => {
+                super::footer_message(&error.to_string());
+                return;
+            }
+            None => return,
+        }
+    } else if let Some(id) = item
+        .id
+        .strip_prefix("identity_")
+        .and_then(|id| id.parse().ok())
+    {
+        id
+    } else {
+        return;
+    };
+    if let Some(page) = with_host(|host| host.session.most_recent_page(id)).flatten() {
+        close();
+        activate(page);
+    } else if let Err(error) = super::super::new_tab(id, crate::workbench::HOME_URL) {
+        crate::thor_warn!("thor::cef", "Could not open browsing identity: {error}");
+        super::footer_message("Could not open identity storage");
+    } else {
+        close();
     }
 }
 

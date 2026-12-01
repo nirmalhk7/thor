@@ -16,6 +16,7 @@ use actions::ChoiceDelegate;
 pub(super) enum Mode {
     Sites,
     Toolbox,
+    Identities,
     Security,
     Extensions,
 }
@@ -25,6 +26,7 @@ impl Mode {
         match self {
             Self::Sites => "Search sites",
             Self::Toolbox => "Search toolbox",
+            Self::Identities => "Find or name a browsing identity",
             Self::Security => "Search security analyzers",
             Self::Extensions => "Extensions",
         }
@@ -34,6 +36,7 @@ impl Mode {
         match self {
             Self::Sites => "Search tabs, history, bookmarks",
             Self::Toolbox => "Search developer tools",
+            Self::Identities => "Find or name an identity",
             Self::Security => "Search security analyzers",
             Self::Extensions => "Extensions",
         }
@@ -142,6 +145,9 @@ fn build(mode: Mode) -> anyhow::Result<()> {
     refresh();
     window.activate();
     search.request_focus();
+    if mode == Mode::Identities && with_host(|host| host.identities_unavailable) == Some(true) {
+        footer_message("Saved identities are unavailable");
+    }
     Ok(())
 }
 
@@ -157,12 +163,17 @@ fn menu_model(mode: Mode) -> (CmdPalette, bool) {
             with_host(|host| catalog::sites(&host.session, bookmarks)).unwrap_or_default()
         }
         Mode::Toolbox => catalog::toolbox(),
+        Mode::Identities => {
+            with_host(|host| catalog::identities(&host.session)).unwrap_or_default()
+        }
         Mode::Security => catalog::security(),
         Mode::Extensions => Vec::new(),
     };
     let palette_mode = match mode {
         Mode::Sites => CmdPaletteMode::BookmarksAndTabHistory,
-        Mode::Toolbox | Mode::Security | Mode::Extensions => CmdPaletteMode::SettingsMenu,
+        Mode::Toolbox | Mode::Identities | Mode::Security | Mode::Extensions => {
+            CmdPaletteMode::SettingsMenu
+        }
     };
     let model = CmdPalette::new(palette_mode);
     model.set_items(items);
@@ -292,9 +303,27 @@ fn refresh_selecting(selected_id: Option<&str>) {
         let Some(menu) = state.as_mut() else {
             return;
         };
-        menu.model
-            .set_query(CefString::from(&menu.search.text()).to_string());
+        let query = CefString::from(&menu.search.text()).to_string();
+        menu.model.set_query(query.clone());
         menu.matches = menu.model.search();
+        if menu.mode == Mode::Identities {
+            let name = query.trim();
+            let normalized = name.to_lowercase();
+            if !name.is_empty()
+                && !menu
+                    .matches
+                    .iter()
+                    .any(|item| item.title.to_lowercase() == normalized)
+            {
+                menu.matches.push(catalog::item(
+                    "create_identity",
+                    "Create identity",
+                    name,
+                    name,
+                    PaletteItemType::Action,
+                ));
+            }
+        }
         menu.selected = selected_id
             .and_then(|id| menu.matches.iter().position(|item| item.id == id))
             .unwrap_or_else(|| menu.selected.min(menu.matches.len().saturating_sub(1)));
@@ -309,6 +338,20 @@ fn refresh_selecting(selected_id: Option<&str>) {
 
 pub(super) fn refresh_sites() {
     refresh_sites_selecting(None);
+}
+
+fn refresh_identities() {
+    let (model, _) = menu_model(Mode::Identities);
+    MENU.with(|cell| {
+        if let Some(menu) = cell
+            .borrow_mut()
+            .as_mut()
+            .filter(|menu| menu.mode == Mode::Identities)
+        {
+            menu.model = model;
+        }
+    });
+    refresh();
 }
 
 fn refresh_sites_selecting(selected_id: Option<&str>) {
@@ -466,7 +509,14 @@ fn append_result(results: &Panel, item: &PaletteItem, selected: bool, index: usi
 
 fn update_footer(menu: &Menu) {
     let count = menu.matches.len();
-    let shortcuts = if count == 0 {
+    let shortcuts = if menu.mode == Mode::Identities
+        && CefString::from(&menu.search.text())
+            .to_string()
+            .trim()
+            .is_empty()
+    {
+        "Type a new name to create an identity"
+    } else if count == 0 {
         "Esc Close"
     } else {
         "↑ ↓ Select   ↵ Open   Esc Close"

@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn perform(action: &Action) {
-    if !matches!(action, Action::Sites | Action::Toolbox) {
+    if !matches!(action, Action::Sites | Action::Toolbox | Action::Identities) {
         palette::close();
     }
     match action {
@@ -12,6 +12,10 @@ pub(super) fn perform(action: &Action) {
         Action::Toolbox => {
             find::close(false);
             palette::open(palette::Mode::Toolbox);
+        }
+        Action::Identities => {
+            find::close(false);
+            palette::open(palette::Mode::Identities);
         }
         Action::OpenTool(url) => open_tool(url),
         Action::New => new_active_tab(),

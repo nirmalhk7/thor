@@ -2,5 +2,8 @@
 
 pub mod session;
 
+#[cfg(any(test, feature = "cef-runtime"))]
+mod identities;
+
 #[cfg(feature = "cef-runtime")]
 pub mod cef;

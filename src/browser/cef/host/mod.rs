@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use ::cef::*;
 
+use crate::browser::identities;
 use crate::browser::session::BrowserSession;
 
 mod actions;
@@ -29,6 +30,8 @@ struct Host {
     window: Option<Window>,
     content: Option<Panel>,
     address: Option<Textfield>,
+    identity_button: Option<LabelButton>,
+    identities_unavailable: bool,
     back: Option<LabelButton>,
     forward: Option<LabelButton>,
     tools: Option<Arc<BrowserSideRouter>>,
@@ -55,6 +58,8 @@ pub(super) fn prepare(cache_root: PathBuf) {
             window: None,
             content: None,
             address: None,
+            identity_button: None,
+            identities_unavailable: false,
             back: None,
             forward: None,
             tools: None,
@@ -97,11 +102,15 @@ fn new_tab(identity: u64, url: &str) -> anyhow::Result<u64> {
             let cache = if disposable {
                 String::new()
             } else {
-                host.cache_root
-                    .join("Identities")
-                    .join(identity.to_string())
-                    .to_string_lossy()
-                    .into_owned()
+                let path = identities::cache_path(&host.cache_root, identity);
+                std::fs::create_dir_all(&path)?;
+                anyhow::ensure!(
+                    path.canonicalize()? == path,
+                    "Identity storage path is an alias"
+                );
+                path.to_str()
+                    .ok_or_else(|| anyhow::anyhow!("Invalid identity storage path"))?
+                    .to_owned()
             };
             let settings = RequestContextSettings {
                 cache_path: CefString::from(cache.as_str()),
@@ -110,6 +119,10 @@ fn new_tab(identity: u64, url: &str) -> anyhow::Result<u64> {
             };
             let context = request_context_create_context(Some(&settings), None)
                 .ok_or_else(|| anyhow::anyhow!("CEF identity context creation failed"))?;
+            anyhow::ensure!(
+                CefString::from(&context.cache_path()).to_string() == cache,
+                "CEF could not open identity storage"
+            );
             workspace::register_context(&context)?;
             host.contexts.insert(identity, context);
         }
@@ -213,17 +226,29 @@ fn refresh_controls() {
                     .map_or(0, |browser| browser.can_go_forward()),
             );
         }
+        let identity = host
+            .session
+            .active_tab()
+            .and_then(|id| host.session.tab_identity(id).ok())
+            .and_then(|id| host.session.identity(id).ok())
+            .map(|identity| identity.name.as_str())
+            .unwrap_or("Default");
         if let Some(address) = &host.address {
-            let identity = host
-                .session
-                .active_tab()
-                .and_then(|id| host.session.tab_identity(id).ok())
-                .and_then(|id| host.session.identity(id).ok())
-                .map(|identity| identity.name.as_str())
-                .unwrap_or("Default");
             address.set_accessible_name(Some(&CefString::from(
                 format!("Address — {identity} identity").as_str(),
             )));
+        }
+        if let Some(button) = &host.identity_button {
+            let name = CefString::from(format!("Browsing identity — {identity}").as_str());
+            button.set_accessible_name(Some(&name));
+            button.set_tooltip_text(Some(&name));
+            let label: String = identity.chars().take(14).collect();
+            let label = if label.len() < identity.len() {
+                format!("{label}… ▾")
+            } else {
+                format!("{label} ▾")
+            };
+            button.set_text(Some(&CefString::from(label.as_str())));
         }
     });
 }
@@ -243,6 +268,7 @@ pub(super) enum Action {
     PreviousTab,
     Sites,
     Toolbox,
+    Identities,
     OpenTool(String),
 }
 
@@ -293,7 +319,7 @@ fn add_icon(panel: &Panel, title: &str, icon: theme::Icon, action: Action) -> Op
     Some(button)
 }
 
-fn add_shortcut(panel: &Panel, legend: &str, name: &str, action: Action) {
+fn add_shortcut(panel: &Panel, legend: &str, name: &str, action: Action) -> Option<LabelButton> {
     if let Some(button) = add_button(panel, legend, action) {
         button.set_accessible_name(Some(&CefString::from(name)));
         button.set_tooltip_text(Some(&CefString::from(name)));
@@ -314,7 +340,9 @@ fn add_shortcut(panel: &Panel, legend: &str, name: &str, action: Action) {
             right: 5,
             ..Default::default()
         }));
+        return Some(button);
     }
+    None
 }
 
 fn shortcut_action(event: &KeyEvent) -> Option<Action> {
@@ -469,6 +497,12 @@ fn create_window(window: &Window) -> anyhow::Result<()> {
     };
     add_shortcut(&omnibox, toolbox, "Developer toolbox", Action::Toolbox);
     add_shortcut(&omnibox, sites, "Sites", Action::Sites);
+    let identity_button = add_shortcut(
+        &omnibox,
+        "Default ▾",
+        "Browsing identity",
+        Action::Identities,
+    );
     toolbar.add_child_view(Some(&mut View::from(&omnibox)));
     toolbar_layout.set_flex_for_view(Some(&mut View::from(&omnibox)), 1);
     let content =
@@ -491,6 +525,7 @@ fn create_window(window: &Window) -> anyhow::Result<()> {
         host.window = Some(window.clone());
         host.content = Some(content);
         host.address = Some(address);
+        host.identity_button = identity_button;
         host.back = back;
         host.forward = forward;
     });
@@ -539,6 +574,12 @@ wrap_browser_process_handler! {
     struct ProcessHandler;
     impl BrowserProcessHandler {
         fn on_context_initialized(&self) {
+            with_host(|host| {
+                if let Err(error) = host.session.load_identities(&host.cache_root) {
+                    host.identities_unavailable = true;
+                    crate::thor_warn!("thor::cef", "Could not load browsing identities: {error}");
+                }
+            });
             match workspace::start() {
                 Ok(tools) => { with_host(|host| host.tools = Some(tools)); }
                 Err(error) => { crate::thor_warn!("thor::cef", "Workspace unavailable: {error}"); }
@@ -711,9 +752,15 @@ wrap_button_delegate! {
     struct ControlDelegate { action: Action }
     impl ViewDelegate {}
     impl ButtonDelegate {
-        fn on_button_pressed(&self, _button: Option<&mut Button>) { perform(&self.action); }
+        fn on_button_pressed(&self, _button: Option<&mut Button>) {
+            if matches!(self.action, Action::Identities) {
+                queue_action(self.action.clone());
+            } else {
+                perform(&self.action);
+            }
+        }
         fn on_button_state_changed(&self, button: Option<&mut Button>) {
-            if matches!(self.action, Action::Sites | Action::Toolbox) {
+            if matches!(self.action, Action::Sites | Action::Toolbox | Action::Identities) {
                 if let Some(button) = button {
                     let color = match button.state() {
                         ButtonState::HOVERED | ButtonState::PRESSED => theme::SHORTCUT_HIGHLIGHT,

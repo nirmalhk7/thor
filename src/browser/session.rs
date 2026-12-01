@@ -3,6 +3,9 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(any(test, feature = "cef-runtime"))]
+use super::identities;
+
 const BACKGROUND_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -113,6 +116,68 @@ impl BrowserSession {
             },
         );
         Ok(id)
+    }
+
+    #[cfg(any(test, feature = "cef-runtime"))]
+    pub(crate) fn load_identities(&mut self, root: &std::path::Path) -> anyhow::Result<()> {
+        let saved = identities::load(root)?;
+        if let Some(last) = saved.last() {
+            self.next_identity = last.id.checked_add(1).ok_or(SessionError::IdExhausted)?;
+        }
+        self.identities
+            .extend(saved.into_iter().map(|entry| (entry.id, entry)));
+        Ok(())
+    }
+
+    #[cfg(any(test, feature = "cef-runtime"))]
+    pub(crate) fn create_persistent_identity(
+        &mut self,
+        root: &std::path::Path,
+        name: &str,
+    ) -> anyhow::Result<u64> {
+        let name = name.trim();
+        identities::validate_name(name)?;
+        let normalized = name.to_lowercase();
+        anyhow::ensure!(
+            !self
+                .identities
+                .values()
+                .any(|entry| entry.name.to_lowercase() == normalized),
+            "An identity already has that name"
+        );
+        let mut id = self.next_identity;
+        // Never assign a new name to storage left behind by an older registry.
+        loop {
+            match identities::cache_path(root, id).symlink_metadata() {
+                Ok(_) => id = id.checked_add(1).ok_or(SessionError::IdExhausted)?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let next = id.checked_add(1).ok_or(SessionError::IdExhausted)?;
+        let identity = Identity {
+            id,
+            name: name.into(),
+            disposable: false,
+        };
+        identities::save(
+            root,
+            self.identities
+                .values()
+                .filter(|entry| entry.id != 0 && !entry.disposable)
+                .chain(std::iter::once(&identity)),
+        )?;
+        self.next_identity = next;
+        self.identities.insert(id, identity);
+        Ok(id)
+    }
+
+    #[cfg(any(test, feature = "cef-runtime"))]
+    pub(crate) fn most_recent_page(&self, identity: u64) -> Option<u64> {
+        self.recent
+            .iter()
+            .copied()
+            .find(|id| self.tab_identity(*id) == Ok(identity))
     }
 
     pub fn open_tab(&mut self, identity: u64) -> Result<u64, SessionError> {

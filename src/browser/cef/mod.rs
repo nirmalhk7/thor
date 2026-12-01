@@ -53,6 +53,7 @@ pub fn run() -> anyhow::Result<()> {
     let _guard = runtime.enter();
     let root = crate::paths::thor_data_dir().join("CEF");
     std::fs::create_dir_all(&root)?;
+    let root = root.canonicalize()?;
     host::prepare(root.clone());
     let settings = Settings {
         root_cache_path: CefString::from(root.to_string_lossy().as_ref()),
