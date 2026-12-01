@@ -135,14 +135,22 @@ async function requests() {
     $("requests").append(button);
   }
 }
+function setOpeningRequest(opening) {
+  $("request-form").inert = opening;
+  $("request-save-line").inert = opening;
+}
 async function openRequest(id) {
   resetRequest({ keepVariables: true });
+  setOpeningRequest(true);
+  message("Opening saved request…");
   const revision = state.revision;
   let item;
   try { item = await call({ command: "request_open", id }); }
   catch (error) {
     if (revision === state.revision) message(error.message, true);
     return;
+  } finally {
+    if (revision === state.revision) setOpeningRequest(false);
   }
   if (revision !== state.revision) return;
   state.document = item; state.auth = item.request.auth;
@@ -156,6 +164,7 @@ async function openRequest(id) {
   $("auth-type").value = state.auth.type === "bearer" ? "bearer" : "none"; $("token").value = ""; $("token").disabled = $("auth-type").value === "none";
   $("auth-status").textContent = state.auth.type === "bearer" ? "Saved credential reference selected. Enter a token to replace it." : "No saved authentication.";
   $("dirty").textContent = "Saved"; $("save-status").textContent = "";
+  message("Saved request opened.");
   await requests().catch(error => { if (revision === state.revision) message(error.message, true); });
 }
 $("request-form").addEventListener("submit", send);
@@ -193,6 +202,7 @@ $("save").addEventListener("click", async () => {
 });
 function resetRequest({ keepVariables = false } = {}) {
   state.revision += 1;
+  setOpeningRequest(false);
   cancelRun();
   clearResponse();
   const runVariables = keepVariables ? $("variables").value : "{}";
@@ -245,7 +255,12 @@ $("copy-response").addEventListener("click", async () => {
     if (state.response === response) message("Copy unavailable. Select the response body and copy it.", true);
   }
 });
-document.addEventListener("keydown", event => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); $("request-form").requestSubmit(); } });
+document.addEventListener("keydown", event => {
+  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+    event.preventDefault();
+    if (!$("request-form").inert) $("request-form").requestSubmit();
+  }
+});
 const compactProjects = matchMedia("(max-width: 600px)");
 function setProjectDisclosure() {
   const disclosure = $("api-projects");

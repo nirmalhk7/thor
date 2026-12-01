@@ -219,3 +219,49 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.expect(self.page.locator("#message")).to_have_text("2/2 response checks passed.")
         self.page.get_by_role("button", name="New request").click()
         self.expect(checks).to_have_value("{}")
+
+    def test_pending_open_keeps_checks_with_the_selected_request(self):
+        self.page.get_by_label("Request URL").fill("http://fixture.invalid/example")
+        self.page.get_by_label("Request name").fill("Fixture request")
+        self.page.get_by_role("tab", name="Checks").click()
+        checks = self.page.get_by_label("Response checks (JSON)")
+        checks.fill('{"status":200}')
+        save = self.page.get_by_role("button", name="Save request")
+        save.click()
+        self.expect(self.page.locator("#save-status")).to_have_text("Saved to project")
+
+        self.page.evaluate("""() => {
+            const original = window.cefQuery;
+            window.openReplies = [];
+            window.cefQuery = options => {
+                const command = JSON.parse(options.request);
+                if (command.command === "request_save") window.lastSave = command;
+                if (command.command !== "request_open") return original(options);
+                window.openReplies.push(() => original(options));
+            };
+        }""")
+        saved_request = self.page.get_by_role("button", name="Fixture request")
+        saved_request.click()
+        checks.evaluate("element => { element.focus(); element.select(); }")
+        self.page.keyboard.insert_text('{"status":404}')
+        self.expect(checks).to_have_value("{}")
+        self.assertFalse(save.evaluate("element => { element.focus(); return document.activeElement === element; }"))
+        self.page.keyboard.press("Control+Enter")
+        self.assertEqual(self.page.evaluate("window.transfers.length"), 0)
+        self.page.evaluate("window.openReplies[0]()")
+        self.expect(checks).to_have_value('{\n  "status": 200\n}')
+
+        saved_request.click()
+        self.page.get_by_role("button", name="New request").click()
+        self.page.get_by_label("Request URL").fill("http://fixture.invalid/new")
+        self.page.get_by_label("Request name").fill("New draft")
+        checks.fill('{"status":201}')
+        self.page.evaluate("window.openReplies[1]()")
+        self.expect(checks).to_have_value('{"status":201}')
+        save.click()
+        self.expect(self.page.locator("#save-status")).to_have_text("Saved to project")
+        self.assertNotIn("id", self.page.evaluate("window.lastSave"))
+        self.assertEqual(
+            self.page.evaluate('JSON.parse(localStorage.getItem("fixture-request")).checks'),
+            {"status": 201},
+        )
