@@ -1,0 +1,96 @@
+name: Thor Sites focus smoke rerun
+
+on:
+  push:
+    branches: [codex/thor-81-packaged-rerun]
+    paths:
+      - '.github/workflows/thor-81-packaged-rerun.yml'
+      - '.github/thor-smoke/overlays/issue-81-hosted-focus-smoke-repair.patch'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Packaged Sites focus smoke (#81)
+    runs-on: macos-latest
+    timeout-minutes: 24
+    defaults:
+      run:
+        working-directory: candidate
+    steps:
+      - name: Check out the rerun overlay
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: harness
+          persist-credentials: false
+      - name: 'Check out the immutable #81 candidate'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 79e726155d216313c4adab25f60059e135a63b5a
+          path: candidate
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify candidate and apply the smoke overlays
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 79e726155d216313c4adab25f60059e135a63b5a
+          test "$(git rev-parse HEAD^)" = d5eb9dd24cdba9e2ab7a63b8b6b2fca56fb75d2b
+          test "$(git rev-parse 'HEAD^{tree}')" = c01140d4319cc7172527e1595231885ff2810e4a
+
+          driver=.github/thor-smoke/drive.swift
+          overlay=fdff254811ef1ba0f1c65dc7b04d6f341506826d
+          accessibility="$RUNNER_TEMP/smoke-accessibility.patch"
+          repair="$GITHUB_WORKSPACE/harness/.github/thor-smoke/overlays/issue-81-hosted-focus-smoke-repair.patch"
+          git fetch --no-tags --depth=2 origin "$overlay"
+          git diff --binary --full-index --no-renames "$overlay^" "$overlay" -- "$driver" > "$accessibility"
+          test "$(shasum -a 256 "$accessibility" | cut -d ' ' -f1)" = aa9f614be253f571423b9ce3674bd759a38f3a9faf73ef574f25dfc0a3362561
+          test "$(shasum -a 256 "$repair" | cut -d ' ' -f1)" = 37fc800578777bd9b8920508148a1f26dc9178ca0088882f9cc482003ec80d0b
+          git apply --check "$accessibility"
+          git apply "$accessibility"
+          test "$(git hash-object "$driver")" = f691da3e3afd2ec33d68054399fe70af5cd014ed
+          git apply --check "$repair"
+          git apply "$repair"
+          test "$(git hash-object "$driver")" = 74521d7b3b48978c93e68e286a7fde67a0ac57a2
+          test "$(git diff --name-only)" = "$driver"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+      - name: Compile native UI driver
+        run: swiftc .github/thor-smoke/drive.swift -o "$RUNNER_TEMP/thor-ui-driver"
+      - name: Stage and ad hoc sign Thor.app
+        run: |
+          if ! command -v cmake >/dev/null || ! command -v ninja >/dev/null; then
+            brew install cmake ninja
+          fi
+          cargo build --locked --release --features cef-bundle --bin Thor --bin thor-labs --bin thor-package
+          "${CARGO_TARGET_DIR:-target}/release/thor-package" dist/cef
+          app=dist/cef/Thor.app
+          frameworks="$app/Contents/Frameworks"
+          codesign --force --sign - "$frameworks/Chromium Embedded Framework.framework"
+          for helper in "$frameworks"/Thor\ Helper*.app; do
+            codesign --force --sign - "$helper"
+          done
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+      - name: Run the candidate's packaged localhost smoke
+        id: packaged-smoke
+        run: bash .github/thor-smoke/run.sh
+      - name: 'Require both foreground round trips and the #81 pass'
+        if: ${{ always() && steps.packaged-smoke.outcome != 'skipped' }}
+        run: |
+          awk '
+            $0 == "Observed foreground Thor → Finder → Thor before toolbar click" { click++; click_line = NR; print }
+            $0 == "Observed foreground Thor → Finder → Thor before Cmd+K" { key++; key_line = NR; print }
+            $0 == "PASS Sites survives window focus changes" { passed++; pass_line = NR; print }
+            /^FAIL Sites survives window focus changes:/ { failed++; print }
+            END {
+              exit !(click == 1 && key == 1 && passed == 1 && !failed && click_line < key_line && key_line < pass_line)
+            }
+          ' "$RUNNER_TEMP/thor-smoke-report/results.txt"
+      - name: Upload fixture diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: thor-81-packaged-focus-smoke
+          path: ${{ runner.temp }}/thor-smoke-report
+          if-no-files-found: ignore
