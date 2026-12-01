@@ -1,6 +1,9 @@
 "use strict";
 
-function bindJsonInspector({ form, input, limit, sizeError, jsonError, connectionError, command, complete, copy }) {
+function bindJsonInspector({
+  form, input, limit, sizeError, jsonError, connectionError, command, complete, copy,
+  formatResult = response => JSON.stringify(response, null, 2),
+}) {
   const inspect = document.getElementById("inspect");
   const result = document.getElementById("result");
   const feedback = document.getElementById("status");
@@ -56,7 +59,7 @@ function bindJsonInspector({ form, input, limit, sizeError, jsonError, connectio
         });
       });
       if (submitted !== revision) return;
-      result.textContent = JSON.stringify(response, null, 2);
+      result.textContent = formatResult(response);
       if (copy) copy.hidden = false;
       status(complete(response));
     } catch (error) {
