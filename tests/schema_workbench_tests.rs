@@ -37,7 +37,7 @@ async fn rejects_invalid_and_unsupported_schemas_across_contract_and_guard_tools
         (
             json!([]),
             json!({"items":{"required":["name",1]}}),
-            "$.items.required: expected",
+            "$.items.required[1]: expected",
         ),
         (
             json!({}),

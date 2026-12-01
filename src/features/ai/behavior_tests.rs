@@ -21,48 +21,94 @@ fn tool_results_keep_existing_id_fallback_fragment_and_timestamp_rules() {
 #[test]
 fn schema_errors_keep_required_property_and_additional_property_order() {
     let report = AiEngine::new().json_schema_guard(
-        &json!({"z":false,"a":1}),
-        &json!({"type":"object","required":["missing","missing",7],"properties":{"a":{"type":"string"}},"additionalProperties":false}),
+        &json!({"z":false,"b":1,"x":false,"a":1}),
+        &json!({
+            "type":"object",
+            "required":["second","first"],
+            "properties":{"a":{"type":"string"},"b":{"type":"boolean"}},
+            "additionalProperties":false
+        }),
     );
+    assert!(!report.ok);
     assert_eq!(
         report.errors,
         [
-            "$: missing required 'missing'",
-            "$: missing required 'missing'",
-            "$.a: expected string",
+            "$: missing required property 'second'",
+            "$: missing required property 'first'",
+            "$.a: expected string, got number",
+            "$.b: expected boolean, got number",
+            "$: additional property 'x' not allowed",
             "$: additional property 'z' not allowed",
         ]
     );
+}
+
+#[test]
+fn schema_guard_reports_malformed_definitions_before_value_errors() {
     let engine = AiEngine::new();
-    assert!(
-        engine
-            .json_schema_guard(&json!(1.5), &json!({"type":"integer"}))
-            .ok
+    let report = engine.json_schema_guard(
+        &json!({"a":1}),
+        &json!({
+            "type":"object",
+            "required":["missing","missing",7],
+            "properties":{"a":{"type":"string"}}
+        }),
     );
-    assert!(
-        engine
-            .json_schema_guard(&json!(null), &json!({"type":"unrecognized"}))
-            .ok
+    assert!(!report.ok);
+    assert_eq!(
+        report.errors,
+        [
+            "$.required[1]: duplicate required property 'missing'",
+            "$.required[2]: expected a property name string",
+        ]
     );
-    assert!(engine.json_schema_guard(&json!(null), &json!(false)).ok);
+    for (value, schema, error) in [
+        (
+            json!(1.5),
+            json!({"type":"integer"}),
+            "$: expected integer, got number",
+        ),
+        (
+            json!(null),
+            json!({"type":"unrecognized"}),
+            "$.type: expected one supported JSON type name",
+        ),
+        (
+            json!(null),
+            json!(false),
+            "$: value is disallowed by the schema",
+        ),
+    ] {
+        let report = engine.json_schema_guard(&value, &schema);
+        assert!(!report.ok);
+        assert_eq!(report.errors, [error]);
+    }
 }
 
 #[test]
 fn schema_depth_limit_stops_recursive_arrays() {
+    let engine = AiEngine::new();
     let mut value = json!("leaf");
     let mut schema = json!({"type":"string"});
-    for _ in 0..40 {
+    for _ in 0..32 {
         value = json!([value]);
         schema = json!({"type":"array","items":schema});
     }
-    let report = AiEngine::new().json_schema_guard(&value, &schema);
-    assert_eq!(
-        report.errors,
-        [format!(
-            "${}: exceeded max schema depth 32",
-            "[0]".repeat(33)
-        )]
-    );
+    assert!(engine.json_schema_guard(&value, &schema).ok);
+
+    value = json!([value]);
+    schema = json!({"type":"array","items":schema});
+    for value in [value, json!([])] {
+        let report = engine.json_schema_guard(&value, &schema);
+        assert!(!report.ok);
+        assert_eq!(
+            report.errors,
+            [format!(
+                "${}: schema exceeds maximum depth 32",
+                ".items".repeat(33)
+            )]
+        );
+    }
 }
 
 #[test]

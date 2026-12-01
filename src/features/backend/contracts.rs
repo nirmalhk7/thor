@@ -15,6 +15,8 @@ impl BackendEngine {
 }
 pub(in crate::features) fn validate_schema_value(value: &Value, schema: &Value) -> Vec<String> {
     let mut errors = Vec::new();
+    // Inspect the complete schema before matching values so absent optional
+    // properties and empty arrays cannot hide invalid or over-deep schemas.
     check_schema(schema, "$", 0, &mut errors);
     if errors.is_empty() {
         validate_json(value, schema, "$", &mut errors);
@@ -47,12 +49,21 @@ fn check_schema(schema: &Value, path: &str, depth: usize, errors: &mut Vec<Strin
                 }
             }
             "required" => {
-                if !value.as_array().is_some_and(|keys| {
-                    let mut seen = std::collections::HashSet::new();
-                    keys.iter()
-                        .all(|key| key.as_str().is_some_and(|name| seen.insert(name)))
-                }) {
+                let Some(keys) = value.as_array() else {
                     errors.push(format!("{location}: expected an array of unique strings"));
+                    continue;
+                };
+                let mut seen = std::collections::HashSet::new();
+                for (index, key) in keys.iter().enumerate() {
+                    match key.as_str() {
+                        Some(name) if seen.insert(name) => {}
+                        Some(name) => errors.push(format!(
+                            "{location}[{index}]: duplicate required property '{name}'"
+                        )),
+                        None => errors.push(format!(
+                            "{location}[{index}]: expected a property name string"
+                        )),
+                    }
                 }
             }
             "properties" => match value.as_object() {
