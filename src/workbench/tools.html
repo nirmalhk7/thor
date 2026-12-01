@@ -2,7 +2,13 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Developer Control Center — Thor</title><link rel="stylesheet" href="/workspace.css"><script defer src="/tools.js"></script></head>
 <body>
-<header class="topline"><a class="wordmark" href="/">Thor</a><nav class="workspace-nav" aria-label="Workspace"><a href="/api">API</a><a href="/security">Security</a><a href="/tools" aria-current="page">Developer Control Center</a></nav></header>
+<header class="tool-bar">
+  <div class="tool-identity"><a href="/">Thor workspace</a><span>Developer Control Center</span></div>
+  <div class="tool-navigation">
+    <nav aria-label="Related Thor tools"><a href="/api">API</a><a href="/security">Security</a></nav>
+    <span class="tool-sites">Switch pages in Sites <kbd aria-label="Command K">⌘ K</kbd></span>
+  </div>
+</header>
 <main class="control-center">
   <aside class="feature-list">
     <label for="feature-search">Find a feature</label><input id="feature-search" type="search" placeholder="Search name, domain, or slug">

@@ -2,7 +2,13 @@
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ethereum call inspector · Thor</title><link rel="stylesheet" href="/workspace.css"><script defer src="/json-inspector.js"></script><script defer src="/web3.js"></script></head>
 <body>
-<header class="topline"><a class="wordmark" href="/">Thor</a><nav class="workspace-nav" aria-label="Workspace"><a href="/api">API</a><a href="/security">Security</a><a href="/web3" aria-current="page">Web3</a></nav></header>
+<header class="tool-bar">
+  <div class="tool-identity"><a href="/">Thor workspace</a><span>Ethereum call inspector</span></div>
+  <div class="tool-navigation">
+    <nav aria-label="Related Thor tools"><a href="/api">API</a><a href="/security">Security</a></nav>
+    <span class="tool-sites">Switch pages in Sites <kbd aria-label="Command K">⌘ K</kbd></span>
+  </div>
+</header>
 <main class="analyzer">
   <header><h1>Ethereum call inspector</h1><p>See which contract and account a balance request names. Thor inspects the request locally, without connecting to a wallet or the chain.</p></header>
   <form id="call-form">

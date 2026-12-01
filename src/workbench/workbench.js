@@ -246,6 +246,14 @@ $("copy-response").addEventListener("click", async () => {
   }
 });
 document.addEventListener("keydown", event => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); $("request-form").requestSubmit(); } });
+const compactProjects = matchMedia("(max-width: 600px)");
+function setProjectDisclosure() {
+  const disclosure = $("api-projects");
+  if (compactProjects.matches && disclosure.contains(document.activeElement)) return;
+  disclosure.open = !compactProjects.matches;
+}
+compactProjects.addEventListener("change", setProjectDisclosure);
+setProjectDisclosure();
 projects().catch(error => message(error.message, true));
 
 
