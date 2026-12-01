@@ -18,7 +18,11 @@ function syncSelection() {
   for (const [slug, { button }] of choices) {
     button.setAttribute("aria-pressed", String(selected?.slug === slug));
   }
-  $("feature-run").disabled = busy || !selected?.enabled;
+  const run = $("feature-run");
+  // Native disabled drops focus. The submit handler guards activation while busy.
+  run.disabled = !selected?.enabled;
+  if (busy && !run.disabled) run.setAttribute("aria-disabled", "true");
+  else run.removeAttribute("aria-disabled");
 }
 
 function status(message, error = false) {
@@ -131,6 +135,9 @@ $("feature-load-example").addEventListener("click", () => {
   $("feature-payload").value = JSON.stringify(example, null, 2);
   inputChanged();
   $("feature-payload").focus();
+});
+$("feature-run").addEventListener("click", event => {
+  if (busy) event.preventDefault();
 });
 $("feature-form").addEventListener("submit", async event => {
   event.preventDefault();
