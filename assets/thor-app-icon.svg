@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">Thor app icon</title>
+  <rect x="98" y="98" width="828" height="828" rx="190" fill="#34404d"/>
+  <rect x="106" y="106" width="812" height="812" rx="182" fill="#151a20"/>
+  <path fill="#90b8f8" d="M304 276H720L774 337L733 386H676L432 527V386H291L250 337Z"/>
+  <path fill="#90b8f8" d="M432 588L592 496V607L706 653L742 713L693 759H331L282 713L318 653L432 607Z"/>
+</svg>

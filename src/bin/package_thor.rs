@@ -38,7 +38,13 @@ fn main() -> anyhow::Result<()> {
         "en",
         env!("CARGO_PKG_VERSION").parse()?,
     );
-    let app = cef::build_util::mac::bundle(&destination, &target, "Thor", "Thor", None, info)?;
+    let resources = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let icon = resources.join("mac/Thor.icns");
+    if !icon.is_file() {
+        anyhow::bail!("Missing app icon: {}", icon.display());
+    }
+    let app =
+        cef::build_util::mac::bundle(&destination, &target, "Thor", "Thor", Some(resources), info)?;
     std::fs::copy(
         target.join("thor-labs"),
         app.join("Contents/MacOS/thor-labs"),
