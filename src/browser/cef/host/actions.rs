@@ -14,6 +14,8 @@ pub(super) fn perform(action: &Action) {
             palette::open(palette::Mode::Toolbox);
         }
         Action::OpenTool(url) => open_tool(url),
+        #[cfg(target_os = "macos")]
+        Action::OpenExternalLink(url) => open_external_link(url),
         Action::New => new_active_tab(),
         Action::NextTab | Action::PreviousTab => switch_adjacent_tab(action),
         Action::FocusAddress => focus_address(),
@@ -23,6 +25,24 @@ pub(super) fn perform(action: &Action) {
 
         _ => perform_browser_action(action),
     }
+}
+
+#[cfg(target_os = "macos")]
+fn open_external_link(url: &str) {
+    let Some(window) =
+        with_host(|host| host.window.as_ref().filter(|_| !host.closing).cloned()).flatten()
+    else {
+        return;
+    };
+    if window.is_minimized() == 1 {
+        window.restore();
+    }
+    // OS links use the default identity, regardless of the active tab's identity.
+    if let Err(error) = new_tab(0, url) {
+        crate::thor_warn!("thor::cef", "Could not open an external web link: {error}");
+        return;
+    }
+    window.activate();
 }
 
 fn new_active_tab() {

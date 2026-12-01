@@ -1,10 +1,32 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use ::cef::application_mac::{CefAppProtocol, CrAppControlProtocol, CrAppProtocol};
-use objc2::runtime::{AnyObject, Bool, NSObjectProtocol};
+use objc2::runtime::{AnyObject, Bool, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, ClassType, DefinedClass, MainThreadMarker};
-use objc2_app_kit::{NSApp, NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
+use objc2_app_kit::{
+    NSApp, NSApplication, NSApplicationDelegate, NSEvent, NSEventModifierFlags, NSEventType,
+};
 use objc2_cef as objc2;
+use objc2_foundation::{NSArray, NSURL};
+
+use super::{host, launch_links::LaunchLinks};
+
+thread_local! {
+    static LINKS: RefCell<LaunchLinks> = const { RefCell::new(LaunchLinks::Starting(Vec::new())) };
+}
+
+fn queue_link(url: String) {
+    if !host::queue_action(host::Action::OpenExternalLink(url)) {
+        crate::thor_warn!("thor::cef", "Could not queue an external web link");
+    }
+}
+
+pub(super) fn browser_window_ready() {
+    let pending = LINKS.with(|links| links.borrow_mut().window_ready());
+    for url in pending {
+        queue_link(url);
+    }
+}
 
 fn shortcut_action(key_code: u16, modifiers: NSEventModifierFlags) -> Option<super::host::Action> {
     if !modifiers.contains(NSEventModifierFlags::Command) {
@@ -81,6 +103,33 @@ define_class!(
         }
     }
 
+    unsafe impl NSObjectProtocol for ThorApplication {}
+
+    unsafe impl NSApplicationDelegate for ThorApplication {
+        #[allow(non_snake_case)]
+        #[unsafe(method(application:openURLs:))]
+        fn application_openURLs(&self, _application: &NSApplication, urls: &NSArray<NSURL>) {
+            for index in 0..urls.count() {
+                let url = urls.objectAtIndex(index);
+                let Some(scheme) = url.scheme() else {
+                    continue;
+                };
+                let scheme = scheme.to_string();
+                if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+                    || url.host().is_none_or(|host| host.is_empty())
+                {
+                    continue;
+                }
+                let Some(url) = url.absoluteString() else {
+                    continue;
+                };
+                if let Some(url) = LINKS.with(|links| links.borrow_mut().receive(url.to_string())) {
+                    queue_link(url);
+                }
+            }
+        }
+    }
+
     unsafe impl CrAppProtocol for ThorApplication {
         #[unsafe(method(isHandlingSendEvent))]
         unsafe fn is_handling_send_event(&self) -> Bool {
@@ -102,8 +151,12 @@ pub fn initialize() -> anyhow::Result<()> {
     let main_thread = MainThreadMarker::new()
         .ok_or_else(|| anyhow::anyhow!("CEF must start on the main thread"))?;
     let _: *mut AnyObject = unsafe { msg_send![ThorApplication::class(), sharedApplication] };
-    if !NSApp(main_thread).isKindOfClass(ThorApplication::class()) {
-        anyhow::bail!("NSApplication was initialized before Thor's CEF application");
-    }
+    let app = NSApp(main_thread)
+        .downcast::<ThorApplication>()
+        .map_err(|_| {
+            anyhow::anyhow!("NSApplication was initialized before Thor's CEF application")
+        })?;
+    // AppKit can deliver the first URL before CEF creates the browser window.
+    app.setDelegate(Some(ProtocolObject::from_ref(&*app)));
     Ok(())
 }

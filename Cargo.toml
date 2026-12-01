@@ -33,12 +33,13 @@ base64 = "0.22"
 zeroize = "1"
 rusqlite = { version = "0.40.2", default-features = false, features = ["bundled", "fallible_uint"] }
 cef = { version = "=156.1.0", default-features = false, features = ["sandbox"], optional = true }
+plist = { version = "1", optional = true }
 
 [features]
 default = ["cef-runtime"]
 cef-runtime = ["dep:cef", "dep:objc2-cef", "dep:objc2-app-kit", "dep:objc2-foundation"]
 cef-check = ["cef-runtime", "cef/dox"]
-cef-bundle = ["cef-runtime", "cef/build-util"]
+cef-bundle = ["cef-runtime", "cef/build-util", "dep:plist"]
 
 [lib]
 name = "thor"
@@ -84,7 +85,7 @@ harness = false
 security-framework = "2.11"
 objc2-cef = { package = "objc2", version = "0.6.3", optional = true }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSResponder", "NSEvent"], optional = true }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSObject"], optional = true }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSArray", "NSObject", "NSString", "NSURL"], optional = true }
 objc2 = "0.5"
 objc = "0.2"
 cocoa = "0.26"

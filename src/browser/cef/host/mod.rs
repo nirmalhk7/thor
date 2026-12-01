@@ -244,6 +244,8 @@ pub(super) enum Action {
     Sites,
     Toolbox,
     OpenTool(String),
+    #[cfg(target_os = "macos")]
+    OpenExternalLink(String),
 }
 
 fn add_button(panel: &Panel, title: &str, action: Action) -> Option<LabelButton> {
@@ -498,6 +500,8 @@ fn create_window(window: &Window) -> anyhow::Result<()> {
     window.show();
     update_drag_regions(window);
     window.activate();
+    #[cfg(target_os = "macos")]
+    super::mac::browser_window_ready();
     Ok(())
 }
 

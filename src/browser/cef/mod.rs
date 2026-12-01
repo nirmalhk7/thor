@@ -1,6 +1,8 @@
 //! CEF owns embedded renderers; Thor owns the window, controls, and tab session.
 
 mod host;
+#[cfg(any(target_os = "macos", test))]
+mod launch_links;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
