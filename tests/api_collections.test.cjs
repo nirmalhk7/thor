@@ -60,3 +60,30 @@ test('rejects collection export when a named request has a binary body', () => {
   assert.throws(() => exportCollection('Binary fixture', [{ title: 'Upload file', request }]),
     /Upload file.*binary body/);
 });
+
+test('round-trips base URL and port variables with form and JSON bodies', () => {
+  const fixtures = [
+    {
+      title: 'Base URL template',
+      request: {
+        method: 'POST', url: '{{baseUrl}}/../items/{{itemId}}#{{section}}',
+        query: [{ name: 'filter', value: '{{itemFilter}}' }], headers: [], auth: { type: 'none' },
+        body: { type: 'form', entries: [{ name: 'item', value: 'one\ntwo' }, { name: 'item', value: '' }] },
+      },
+    },
+    {
+      title: 'Port template',
+      request: {
+        method: 'PATCH', url: 'http://{{host}}:{{port}}/{{prefix}}/../items/{{itemId}}',
+        query: [{ name: 'filter', value: '{{itemFilter}}' }], headers: [], auth: { type: 'none' },
+        body: { type: 'json', value: { label: '{{itemLabel}}', values: [null, false, 0] } },
+      },
+    },
+  ];
+  const out = exportCollection('Templates', fixtures);
+  assert.deepEqual(out.item.map(item => item.request.url), [
+    '{{baseUrl}}/../items/{{itemId}}?filter={{itemFilter}}#{{section}}',
+    'http://{{host}}:{{port}}/{{prefix}}/../items/{{itemId}}?filter={{itemFilter}}',
+  ]);
+  assert.deepEqual(parseCollection(JSON.parse(JSON.stringify(out))).requests, fixtures);
+});
