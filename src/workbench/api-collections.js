@@ -122,6 +122,48 @@ function exportCollection(name, documents) {
     return item;
   })};
 }
+const THOR_COLLECTION_FORMAT = "thor-api-collection";
+
+function portableChecks(value, title) {
+  if (!isObject(value)) throw new Error(`“${title}” must use a response checks object.`);
+  try { parseResponseChecks(value); }
+  catch (error) { throw new Error(`“${title}”: ${error.message}`); }
+  function hasLiteralCredential(item, sensitive = false) {
+    if (typeof item === "string") {
+      return sensitive && item.length > 0 && !/^(?:Bearer )?\{\{[^{}]+\}\}$/.test(item.trim());
+    }
+    if (Array.isArray(item)) return item.some(entry => hasLiteralCredential(entry, sensitive));
+    return isObject(item) && Object.entries(item).some(([name, expected]) =>
+      hasLiteralCredential(expected, sensitive || SECRET_NAME.test(name)));
+  }
+  if (hasLiteralCredential(value)) {
+    throw new Error(`Remove literal credentials from the response checks for “${title}”.`);
+  }
+  return value;
+}
+
+function exportThorCollection(name, documents) {
+  const collection = exportCollection(name, documents);
+  const item = collection.item.map((request, index) => ({
+    ...request,
+    checks: portableChecks(documents[index].checks ?? {}, request.name),
+  }));
+  return { format: THOR_COLLECTION_FORMAT, version: 1, ...collection, item };
+}
+
+function parseRequestCollection(collection) {
+  if (collection?.format !== THOR_COLLECTION_FORMAT) return parseCollection(collection);
+  if (collection.version !== 1 || !Array.isArray(collection.item) ||
+      collection.item.some(item => !item?.request || Object.hasOwn(item, "item"))) {
+    throw new Error("Import a supported Thor API collection (version 1, with a flat request list).");
+  }
+  const parsed = parseCollection(collection);
+  for (const [index, request] of parsed.requests.entries()) {
+    request.checks = portableChecks(collection.item[index].checks, request.title);
+  }
+  return parsed;
+}
+
 function isObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -137,21 +179,27 @@ function equalJson(actual, expected) {
   }
   return actual === expected;
 }
-function evaluateResponseChecks(response, source) {
+function parseResponseChecks(source) {
   const spec = typeof source === "string" ? JSON.parse(source) : source;
   if (!isObject(spec) || Object.keys(spec).some(key => !["status", "headers", "json"].includes(key))) {
     throw new Error("Checks may contain only status, headers, and json.");
   }
-
+  if (spec.status !== undefined && !Number.isInteger(spec.status)) {
+    throw new Error("Expected status must be an integer.");
+  }
+  if (spec.headers !== undefined &&
+      (!isObject(spec.headers) || Object.values(spec.headers).some(value => typeof value !== "string"))) {
+    throw new Error("Expected headers must be a JSON object of strings.");
+  }
+  return spec;
+}
+function evaluateResponseChecks(response, source) {
+  const spec = parseResponseChecks(source);
   const checks = [];
   if (spec.status !== undefined) {
-    if (!Number.isInteger(spec.status)) throw new Error("Expected status must be an integer.");
     checks.push({ name: `HTTP status is ${spec.status}`, passed: response.status === spec.status });
   }
   if (spec.headers !== undefined) {
-    if (!isObject(spec.headers) || Object.values(spec.headers).some(value => typeof value !== "string")) {
-      throw new Error("Expected headers must be a JSON object of strings.");
-    }
     for (const [name, value] of Object.entries(spec.headers)) {
       const actual = (response.headers || []).find(header => header.name.toLowerCase() === name.toLowerCase())?.value;
       checks.push({ name: `Header ${name} matches`, passed: actual === value });
@@ -186,6 +234,6 @@ function parseEnvironment(environment){
 function exportEnvironment(name,values){
  return {id:"thor-local-environment",name:String(name||"Thor environment").slice(0,120),values:Object.entries(values).map(([key,value])=>({key,value:SECRET_NAME.test(key)?"":String(value),enabled:true,type:SECRET_NAME.test(key)?"secret":"default"})),_postman_variable_scope:"environment",_postman_exported_using:"Thor"};
 }
-const api={parseCollection,exportCollection,parseEnvironment,exportEnvironment,evaluateResponseChecks,POSTMAN_SCHEMA};
+const api={parseCollection,exportCollection,parseRequestCollection,exportThorCollection,parseEnvironment,exportEnvironment,parseResponseChecks,evaluateResponseChecks,POSTMAN_SCHEMA};
 if(typeof module!=="undefined") module.exports=api;
 if(typeof window!=="undefined") window.ThorCollections=api;

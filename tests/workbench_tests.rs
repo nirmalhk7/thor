@@ -180,6 +180,14 @@ async fn api_export_is_scoped_to_the_trusted_api_document_and_requires_the_nativ
     assert!(!allowed(thor::workbench::API_URL, false, &command));
     assert!(!allowed(thor::workbench::TOOLS_URL, true, &command));
     assert!(!allowed("https://workbench/api", true, &command));
+    let portable: WorkbenchCommand = serde_json::from_value(json!({
+        "command": "api_export",
+        "kind": "thor_collection",
+        "document": {"format": "thor-api-collection", "version": 1, "item": []},
+    }))
+    .unwrap();
+    assert!(allowed(thor::workbench::API_URL, true, &portable));
+    assert!(!allowed(thor::workbench::TOOLS_URL, true, &portable));
 
     let path = std::env::temp_dir().join(format!(
         "thor-export-command-{}.sqlite3",
@@ -246,6 +254,56 @@ async fn saved_api_requests_reopen_from_the_real_project_database() {
         .delete_project(&serde_json::from_value(project["id"].clone()).unwrap())
         .unwrap();
     drop(reopened);
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn collection_import_prevalidates_all_requests_before_committing() {
+    let path = std::env::temp_dir().join(format!(
+        "thor-workbench-import-{}.sqlite3",
+        std::process::id()
+    ));
+    let store = ProjectStore::open(&path).unwrap();
+    let project = store.create_project("Import fixture").unwrap();
+    let service = HttpService::new().unwrap();
+    let workbench = Workbench::new(&service, &store);
+    let import = |second_title| {
+        serde_json::from_value::<WorkbenchCommand>(json!({
+            "command": "request_import",
+            "project": project.id,
+            "requests": [
+                {"title": "First", "request": {"method": "GET", "url": "http://localhost/first"}},
+                {"title": second_title, "request": {"method": "GET", "url": "http://localhost/second"}}
+            ]
+        }))
+        .unwrap()
+    };
+    let invalid = import("   ");
+    assert!(thor::workbench::command_allowed(
+        "thor://workbench/api",
+        true,
+        &invalid
+    ));
+    assert!(!thor::workbench::command_allowed(
+        "thor://workbench/tools",
+        true,
+        &invalid
+    ));
+    assert_eq!(
+        workbench.execute(invalid).await.unwrap_err(),
+        "Request 2 must have a name."
+    );
+    assert!(store.documents(&project.id, None).unwrap().is_empty());
+
+    assert_eq!(
+        workbench.execute(import("Second")).await.unwrap(),
+        json!({"imported":2})
+    );
+    let documents = store.documents(&project.id, None).unwrap();
+    let names: Vec<_> = documents.iter().map(|item| item.title.as_str()).collect();
+    assert_eq!(names, ["First", "Second"]);
+
+    drop(store);
     let _ = std::fs::remove_file(path);
 }
 

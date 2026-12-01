@@ -48,6 +48,10 @@ pub enum WorkbenchCommand {
     Web3InspectCall {
         request: Value,
     },
+    RequestImport {
+        project: ProjectId,
+        requests: Vec<ImportedRequest>,
+    },
     RequestSave {
         project: ProjectId,
         title: String,
@@ -59,6 +63,15 @@ pub enum WorkbenchCommand {
         #[serde(default)]
         revision: Option<u64>,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImportedRequest {
+    pub(super) title: String,
+    pub(super) request: RequestSpec,
+    #[serde(default)]
+    pub(super) checks: Map<String, Value>,
 }
 
 pub struct Workbench<'a> {

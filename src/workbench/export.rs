@@ -6,6 +6,7 @@ use serde_json::Value;
 #[serde(rename_all = "snake_case")]
 pub enum ExportKind {
     Collection,
+    ThorCollection,
     Environment,
 }
 
@@ -14,6 +15,7 @@ impl ExportKind {
     pub(crate) fn file_name(&self) -> &'static str {
         match self {
             Self::Collection => "thor-collection.json",
+            Self::ThorCollection => "thor-api-collection.json",
             Self::Environment => "thor-environment.json",
         }
     }

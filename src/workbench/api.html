@@ -17,7 +17,8 @@
       <form id="project-form"><label class="sr-only" for="project-name">New project name</label><input id="project-name" placeholder="New project name" required maxlength="120"><button type="submit">Create</button></form>
       <div class="section-label">Saved requests</div><nav id="requests" aria-label="Requests"><p class="muted">Create a project to keep requests.</p></nav>
       <button id="new-request" class="quiet">New request</button>
-      <div class="collection-actions"><label class="quiet import-collection">Import environment<input id="environment-file" type="file" accept="application/json,.json"></label><button id="export-environment" class="quiet" type="button">Export variables (redacted)</button><label class="quiet import-collection">Import collection<input id="collection-file" type="file" accept="application/json,.json"></label><button id="export-collection" class="quiet" type="button">Export saved requests</button></div>
+      <div class="collection-actions"><label class="quiet import-collection">Import environment<input id="environment-file" type="file" accept="application/json,.json"></label><button id="export-environment" class="quiet" type="button">Export variables (redacted)</button><label class="quiet import-collection">Import collection<input id="collection-file" type="file" accept="application/json,.json"></label><button id="export-collection" class="quiet" type="button">Export Postman collection</button><button id="export-thor-collection" class="quiet" type="button">Export Thor collection</button></div>
+      <p class="hint">Import Thor or Postman v2.1 JSON. Thor collections preserve declarative response checks. Postman export omits checks. Both redact credential fields and exclude saved credentials and variable values.</p>
       <p class="aside-note">Requests persist. Browsing history stays separate.</p>
     </div>
   </details>

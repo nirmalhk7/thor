@@ -76,6 +76,7 @@ pub fn command_allowed(url: &str, main_frame: bool, command: &WorkbenchCommand) 
                 | WorkbenchCommand::ProjectCreate { .. }
                 | WorkbenchCommand::RequestList { .. }
                 | WorkbenchCommand::RequestOpen { .. }
+                | WorkbenchCommand::RequestImport { .. }
                 | WorkbenchCommand::RequestSave { .. }
         ),
         _ => false,

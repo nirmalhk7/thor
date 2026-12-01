@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const state = { document: null, auth: { type: "none" }, response: null, pending: null, revision: 0 };
 let listRevision = 0;
+let draftRevision = 0;
 function query(command) {
   let id, rejectQuery;
   const promise = new Promise((resolve, reject) => {
@@ -27,12 +28,19 @@ function pairs(text, separator) {
 }
 async function authentication(revision) {
   if ($("auth-type").value === "none") return { type: "none" };
-  if ($("token").value) {
-    const result = await call({ command: "secret_store", value: $("token").value, persistent: $("persist-token").checked });
+  const token = $("token").value;
+  const persistent = $("persist-token").checked;
+  if (token) {
+    const result = await call({ command: "secret_store", value: token, persistent });
     if (state.revision !== revision) throw new Error("The selected request changed.");
-    state.auth = { type: "bearer", token: result.reference };
-    $("token").value = "";
-    $("auth-status").textContent = $("persist-token").checked ? "Credential reference stored in Keychain." : "Temporary credential available for this session.";
+    const auth = { type: "bearer", token: result.reference };
+    if ($("auth-type").value === "bearer" && $("token").value === token &&
+        $("persist-token").checked === persistent) {
+      state.auth = auth;
+      $("token").value = "";
+      $("auth-status").textContent = persistent ? "Credential reference stored in Keychain." : "Temporary credential available for this session.";
+    }
+    return auth;
   }
   if (state.auth.type !== "bearer") throw new Error("Enter a bearer token before sending or saving");
   return state.auth;
@@ -86,6 +94,13 @@ function cancelRun() {
 async function send(event) {
   event.preventDefault();
   if (state.pending) return;
+  let checks;
+  try {
+    checks = ThorCollections.parseResponseChecks($("response-checks").value);
+  } catch (error) {
+    message(`No request sent. Invalid response checks: ${error.message}`, true);
+    return;
+  }
   const run = { operation: null };
   state.pending = run;
   const revision = state.revision;
@@ -94,7 +109,6 @@ async function send(event) {
   $("response-summary").textContent = "Sending…";
   message("Sending request…");
   try {
-    const checks = $("response-checks").value;
     const runVariables = variables();
     const request = await requestSpec(revision);
     if (state.pending !== run) return;
@@ -182,6 +196,7 @@ $("project-form").addEventListener("submit", async event => {
 $("save").addEventListener("click", async () => {
   $("save").disabled = true;
   const revision = state.revision;
+  const submittedDraft = draftRevision;
   try {
     if (!$("project").value) throw new Error("Create or select a project first");
     if (!$("request-title").value.trim()) throw new Error("Name this request before saving");
@@ -195,7 +210,9 @@ $("save").addEventListener("click", async () => {
     const result = await call(command);
     if (revision !== state.revision) return;
     state.document = result;
-    $("dirty").textContent = "Saved"; $("save-status").textContent = "Saved to project";
+    const draftIsCurrent = submittedDraft === draftRevision;
+    $("dirty").textContent = draftIsCurrent ? "Saved" : "Unsaved changes";
+    $("save-status").textContent = draftIsCurrent ? "Saved to project" : "Earlier changes saved to project";
     await requests();
   } catch (error) { if (revision === state.revision) message(error.message, true); }
   finally { $("save").disabled = false; }
@@ -217,7 +234,13 @@ $("new-request").addEventListener("click", () => {
 });
 $("body-type").addEventListener("change", () => { $("body").disabled = $("body-type").value === "empty"; });
 $("auth-type").addEventListener("change", () => { state.auth = { type: "none" }; $("token").disabled = $("auth-type").value === "none"; $("token").value = ""; });
-$("request-form").addEventListener("input", () => { $("dirty").textContent = "Unsaved changes"; });
+function markDraftChanged() {
+  draftRevision += 1;
+  $("dirty").textContent = "Unsaved changes";
+  $("save-status").textContent = "";
+}
+$("request-form").addEventListener("input", markDraftChanged);
+$("request-title").addEventListener("input", markDraftChanged);
 const editorTabs = Array.from(document.querySelectorAll("[data-panel]"));
 function selectEditorTab(tab) {
   for (const item of editorTabs) {
@@ -273,39 +296,55 @@ projects().catch(error => message(error.message, true));
 
 
 $("collection-file").addEventListener("change", async event => {
-  const file=event.target.files?.[0]; event.target.value=""; if(!file)return;
+  const input = event.target;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  input.disabled = true;
   try {
     const project = $("project").value;
     if (!project) throw new Error("Select or create a project before importing.");
     const projectName = $("project").selectedOptions[0].textContent;
     if (file.size > 2 * 1024 * 1024) throw new Error("Collection files must be at most 2 MiB.");
-    const imported = ThorCollections.parseCollection(JSON.parse(await file.text()));
+    const imported = ThorCollections.parseRequestCollection(JSON.parse(await file.text()));
     if (!imported.requests.length) throw new Error("This collection contains no supported HTTP requests.");
-    let saved = 0;
-    for (const item of imported.requests) {
-      await call({ command: "request_save", project, title: item.title, request: item.request });
-      saved += 1;
-    }
-    if ($("project").value === project) await requests();
+    const result = await call({ command: "request_import", project, requests: imported.requests });
     const destination = $("project").value === project ? "" : ` into ${projectName}`;
-    message(`Imported ${saved} requests from ${imported.name}${destination}. No requests were sent.`);
-  } catch(error){ message(error.message,true); }
+    const status = `Imported ${result.imported} requests from ${imported.name}${destination}. No requests were sent.`;
+    if ($("project").value === project) {
+      try { await requests(); }
+      catch { message(`${status} Could not refresh the saved requests list.`, true); return; }
+    }
+    message(status);
+  } catch(error){ message(`No requests imported. ${error.message}`, true); }
+  finally { input.disabled = false; }
 });
-$("export-collection").addEventListener("click", async () => {
-  const button = $("export-collection");
-  button.disabled = true;
+$("export-collection").addEventListener("click", () => exportRequests("collection"));
+$("export-thor-collection").addEventListener("click", () => exportRequests("thor_collection"));
+
+async function exportRequests(kind) {
+  const buttons = [$("export-collection"), $("export-thor-collection")];
+  for (const button of buttons) button.disabled = true;
   try {
     const project = $("project").value;
-    if(!project) throw new Error("Select a project to export.");
+    if (!project) throw new Error("Select a project to export.");
     const name = $("project").selectedOptions[0]?.textContent;
-    const docs=await call({command:"request_list",project});
-    const requests=[];
-    for(const doc of docs){const opened=await call({command:"request_open",id:doc.id}); requests.push({title:opened.title,request:opened.request});}
-    const collection=ThorCollections.exportCollection(name,requests);
-    await saveExport("collection", collection);
-  } catch(error){message(error.message,true);}
-  finally { button.disabled = false; }
-});
+    const docs = await call({ command: "request_list", project });
+    const requests = [];
+    for (const doc of docs) {
+      requests.push(await call({ command: "request_open", id: doc.id }));
+    }
+    const collection = kind === "thor_collection"
+      ? ThorCollections.exportThorCollection(name, requests)
+      : ThorCollections.exportCollection(name, requests);
+    if (kind === "thor_collection" &&
+        new TextEncoder().encode(JSON.stringify(collection, null, 2) + "\n").length > 2 * 1024 * 1024) {
+      throw new Error("Thor collections must be at most 2 MiB to re-import.");
+    }
+    await saveExport(kind, collection);
+  } catch (error) { message(error.message, true); }
+  finally { for (const button of buttons) button.disabled = false; }
+}
 
 $("environment-file").addEventListener("change",async event=>{
  const file=event.target.files?.[0];event.target.value="";if(!file)return;

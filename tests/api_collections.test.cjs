@@ -87,3 +87,33 @@ test('round-trips base URL and port variables with form and JSON bodies', () => 
   ]);
   assert.deepEqual(parseCollection(JSON.parse(JSON.stringify(out))).requests, fixtures);
 });
+
+test('Thor collection round-trips checks with their requests and excludes credentials and scripts', () => {
+  const { exportThorCollection, parseRequestCollection } = require('../src/workbench/api-collections.js');
+  const saved = {
+    title: 'Example',
+    request: {
+      method: 'GET',
+      url: 'http://{{host}}/accounts?api_key=fixture-credential',
+      auth: { type: 'bearer', token: 'secret-ref:fixture' },
+    },
+    checks: { status: 200, headers: { 'content-type': 'application/json' }, json: { ok: true, nested: [null, 7] } },
+  };
+  const document = exportThorCollection('Thor format', [saved, { ...saved, title: 'Other', checks: { json: null } }]);
+  assert.doesNotMatch(JSON.stringify(document), /fixture-credential|secret-ref/);
+  document.item[0].event = [{ listen: 'test', script: { exec: ['throw new Error("must stay inert")'] } }];
+  const parsed = parseRequestCollection(JSON.parse(JSON.stringify(document)));
+  assert.deepEqual(parsed.requests.map(item => item.checks), [saved.checks, { json: null }]);
+  assert.deepEqual(parsed.requests[0].request.auth, { type: 'none' });
+  assert.equal(parsed.requests[0].request.url, 'http://{{host}}/accounts');
+  assert.equal(parsed.requests[0].request.query[0].value, '{{redacted_secret}}');
+  assert.equal(parsed.requests[0].event, undefined);
+  assert.equal(parseRequestCollection(exportCollection('Postman format', [saved])).requests[0].checks, undefined);
+  assert.throws(() => parseRequestCollection({ ...document, version: 2 }), /supported Thor API collection/);
+  assert.throws(() => exportThorCollection('Credential fixture', [
+    { ...saved, checks: { headers: { Authorization: 'fixture-credential' } } },
+  ]), /Remove literal credentials/);
+  assert.throws(() => exportThorCollection('Credential fixture', [
+    { ...saved, checks: { json: { access_tokens: ['fixture-credential'] } } },
+  ]), /Remove literal credentials/);
+});

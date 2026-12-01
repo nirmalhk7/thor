@@ -34,6 +34,28 @@ pub(super) fn execute(store: &ProjectStore, command: WorkbenchCommand) -> Result
                 json!({"id":document.id,"revision":document.revision,"project":document.project_id,"title":document.title,"request":request,"checks":checks}),
             )
         }
+        WorkbenchCommand::RequestImport { project, requests } => {
+            if requests.is_empty() || requests.len() > 1_000 {
+                return Err("Import must contain between 1 and 1,000 requests.".into());
+            }
+            let documents = requests
+                .into_iter()
+                .enumerate()
+                .map(|(index, item)| {
+                    let title = item.title.trim();
+                    if title.is_empty() {
+                        return Err(format!("Request {} must have a name.", index + 1));
+                    }
+                    let payload = request_payload(item.request, item.checks)
+                        .map_err(|error| format!("Request {}: {error}", index + 1))?;
+                    Ok((item.title, payload))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let imported = store
+                .create_documents(&project, DocumentKind::Request, documents)
+                .map_err(message)?;
+            Ok(json!({"imported":imported}))
+        }
         WorkbenchCommand::RequestSave {
             project,
             title,
@@ -42,9 +64,7 @@ pub(super) fn execute(store: &ProjectStore, command: WorkbenchCommand) -> Result
             id,
             revision,
         } => {
-            safe_to_save(&request)?;
-            validate_checks(&checks)?;
-            let payload = json!({"version":1,"request":request,"checks":checks});
+            let payload = request_payload(request, checks)?;
             let document = match (id, revision) {
                 (None, None) => {
                     store.create_document(&project, DocumentKind::Request, &title, payload)
@@ -63,6 +83,12 @@ pub(super) fn execute(store: &ProjectStore, command: WorkbenchCommand) -> Result
         }
         _ => Err("Unsupported project operation".into()),
     }
+}
+
+fn request_payload(request: RequestSpec, checks: Map<String, Value>) -> Result<Value, String> {
+    safe_to_save(&request)?;
+    validate_checks(&checks)?;
+    Ok(json!({"version":1,"request":request,"checks":checks}))
 }
 
 fn validate_checks(checks: &Map<String, Value>) -> Result<(), String> {

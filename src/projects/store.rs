@@ -136,29 +136,29 @@ impl ProjectStore {
         if !project_exists(&connection, project)? {
             return Err(StoreError::NotFound);
         }
-        let timestamp = now()?;
-        let document = Document {
-            id: DocumentId(new_id()?),
-            project_id: project.clone(),
-            kind,
-            title: title.into(),
-            payload,
-            revision: 1,
-            created_at_ms: timestamp,
-            updated_at_ms: timestamp,
-        };
-        connection.execute(
-            "INSERT INTO documents VALUES (?1,?2,?3,?4,?5,1,?6,?6)",
-            params![
-                document.id.as_str(),
-                project.as_str(),
-                kind.as_str(),
-                title,
-                document.payload.to_string(),
-                timestamp
-            ],
-        )?;
-        Ok(document)
+        insert_document(&connection, project, kind, title, payload)
+    }
+
+    pub(crate) fn create_documents(
+        &self,
+        project: &ProjectId,
+        kind: DocumentKind,
+        documents: Vec<(String, Value)>,
+    ) -> Result<usize> {
+        for (title, _) in &documents {
+            validate_name(title.trim())?;
+        }
+        let count = documents.len();
+        let mut connection = self.connection.lock();
+        let transaction = connection.transaction()?;
+        if !project_exists(&transaction, project)? {
+            return Err(StoreError::NotFound);
+        }
+        for (title, payload) in documents {
+            insert_document(&transaction, project, kind, title.trim(), payload)?;
+        }
+        transaction.commit()?;
+        Ok(count)
     }
 
     pub fn document(&self, id: &DocumentId) -> Result<Document> {
@@ -215,6 +215,38 @@ impl ProjectStore {
         }
         Ok(())
     }
+}
+
+fn insert_document(
+    connection: &Connection,
+    project: &ProjectId,
+    kind: DocumentKind,
+    title: &str,
+    payload: Value,
+) -> Result<Document> {
+    let timestamp = now()?;
+    let document = Document {
+        id: DocumentId(new_id()?),
+        project_id: project.clone(),
+        kind,
+        title: title.into(),
+        payload,
+        revision: 1,
+        created_at_ms: timestamp,
+        updated_at_ms: timestamp,
+    };
+    connection.execute(
+        "INSERT INTO documents VALUES (?1,?2,?3,?4,?5,1,?6,?6)",
+        params![
+            document.id.as_str(),
+            project.as_str(),
+            kind.as_str(),
+            title,
+            document.payload.to_string(),
+            timestamp
+        ],
+    )?;
+    Ok(document)
 }
 
 fn project_exists(connection: &Connection, id: &ProjectId) -> rusqlite::Result<bool> {
