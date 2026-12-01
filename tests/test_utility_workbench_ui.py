@@ -178,6 +178,63 @@ class UtilityWorkbenchUiTests(unittest.TestCase):
         self.assertIn("No differences", self.run_tool("json-diff", first='{"a":1,"b":2}', second='{"b":2,"a":1}')["text"])
         self.assertIn("-beta", self.run_tool("text-diff")["text"])
 
+    def test_json_format_and_diff_report_lossy_inputs(self):
+        run = self.page.get_by_role("button", name="Run", exact=True)
+        status = self.page.locator("#utility-status")
+        result = self.page.locator("#utility-result")
+        duplicate = r'{"items":[{"a":1,"\u0061":2}]}'
+        underflow = '{"items":[-0.01E-500]}'
+        valid = r'{"items":[{"a":1},{"a":2},5e-324,0.0e-500,"} \"a\":1e-500 {"]}'
+
+        self.select("json")
+        source = self.page.get_by_label("JSON source")
+        source.fill(valid)
+        run.click()
+        self.expect(status).to_have_text("Complete")
+        self.assertEqual(json.loads(result.text_content()), json.loads(valid))
+        for text, error in (
+            (duplicate, "duplicate JSON object key"),
+            (underflow, "nonzero JSON number too small"),
+            ('{"items":[9007199254740993]}', "outside the safe JSON range"),
+        ):
+            with self.subTest(text=text):
+                source.fill(text)
+                run.click()
+                self.expect(status).to_have_attribute("data-error", "true", timeout=1000)
+                self.expect(status).to_contain_text(error)
+                self.expect(result).to_be_empty()
+                self.expect(self.page.get_by_role("button", name="Copy result")).to_be_disabled()
+
+        self.select("json-diff")
+        before = self.page.get_by_label("Before (JSON)")
+        after = self.page.get_by_label("After (JSON)")
+        for first, second, error in (
+            (duplicate, '{"items":[{"a":2}]}', "duplicate JSON object key"),
+            ('{"a":0}', '{"a":1e-500}', "nonzero JSON number too small"),
+        ):
+            with self.subTest(first=first, second=second):
+                before.fill(first)
+                after.fill(second)
+                run.click()
+                self.expect(status).to_contain_text(error, timeout=1000)
+                self.expect(result).to_be_empty()
+        after.fill('{"a":0e-500}')
+        run.click()
+        self.expect(status).to_have_text("Complete")
+        self.expect(result).to_have_text("No differences.")
+
+    def test_other_json_conversions_reject_lossy_inputs(self):
+        for tool, options, duplicate, underflow in (
+            ("csv", {}, '[{"id":1,"id":2}]', '[{"id":1e-500}]'),
+            ("xml", {"mode": "JSON object to XML"}, '{"root":1,"root":2}', '{"root":1e-500}'),
+            ("xml", {"mode": "JSON tree to XML"}, '{"children":[],"children":[]}',
+             '{"children":[{"name":"root","children":[]}],"extra":1e-500}'),
+            ("encryption", {"mode": "Decrypt"}, '{"version":0,"version":1}', '{"version":1e-500}'),
+        ):
+            with self.subTest(tool=tool, options=options):
+                self.assertIn("duplicate JSON object key", self.run_tool(tool, input=duplicate, **options).get("error", ""))
+                self.assertIn("nonzero JSON number too small", self.run_tool(tool, input=underflow, **options).get("error", ""))
+
     def test_compose_warns_about_lifecycle_and_preserves_named_volumes(self):
         self.select("compose")
         command = self.page.get_by_label("Docker run command")

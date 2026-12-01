@@ -26,6 +26,22 @@
 
   function json(text) {
     const value = JSON.parse(text);
+    // Native parsing checks syntax. Inspect the original tokens for data it would discard.
+    const tokens = /("(?:[^"\\]|\\.)*")([ \t\r\n]*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|[{}]/g;
+    const objectKeys = [];
+    for (const [token, string, colon, numeric] of text.matchAll(tokens)) {
+      if (token === "{") objectKeys.push(new Set());
+      else if (token === "}") objectKeys.pop();
+      else if (colon) {
+        const keys = objectKeys.at(-1);
+        const key = JSON.parse(string);
+        assert(!keys.has(key), "The document contains a duplicate JSON object key.");
+        keys.add(key);
+      } else if (numeric !== undefined && Number(numeric) === 0) {
+        const significand = numeric.split(/[eE]/, 1)[0];
+        assert(!/[1-9]/.test(significand), "The document contains a nonzero JSON number too small to represent.");
+      }
+    }
     validateTree(value);
     return value;
   }
