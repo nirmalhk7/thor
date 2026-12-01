@@ -50,9 +50,15 @@ pub(in crate::features) fn identity_fixtures(
             f.qa().add_fixture(fixture);
             ok(json!({ "setup": f.qa().fixture_setup_script(&name) }))
         }
-        _ => ok(json!({
-            "setup": f.qa().fixture_setup_script(str_req(p, "name")?)
-        })),
+        _ => {
+            let name = str_req(p, "name")?;
+            let setup = f.qa().fixture_setup_script(name).ok_or_else(|| {
+                format!(
+                    "Identity fixture {name:?} was not found. Check the fixture name or add it first."
+                )
+            })?;
+            ok(json!({ "setup": setup }))
+        }
     }
 }
 

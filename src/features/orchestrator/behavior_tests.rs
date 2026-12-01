@@ -69,3 +69,17 @@ fn public_ssrf_target_requires_consent_before_any_request() {
         "SSRF lab refused: public target without lab_consent: https://example.invalid/"
     );
 }
+
+#[test]
+fn identity_fixture_lookup_reports_missing_name_through_registered_invocation() {
+    let payload = json!({"name":"qa-no-such-identity"});
+    let error = FeatureOrchestrator::invoke("identity-fixtures", &payload).unwrap_err();
+    assert_eq!(
+        error,
+        "Identity fixture \"qa-no-such-identity\" was not found. Check the fixture name or add it first."
+    );
+
+    let error =
+        FeatureOrchestrator::invoke("identity-fixtures", &json!({"name":null})).unwrap_err();
+    assert_eq!(error, "missing required string param: name");
+}

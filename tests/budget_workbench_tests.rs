@@ -21,6 +21,37 @@ async fn control_center_budget_gates_require_measured_evidence() {
         })
     };
 
+    let catalog = workbench
+        .execute(WorkbenchCommand::FeatureList)
+        .await
+        .unwrap();
+    let budgets = catalog
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["slug"] == "perf-budgets")
+        .unwrap();
+    let mut example = budgets["input"]["example"].clone();
+    let report = invoke("perf-budgets", example.clone()).await.unwrap();
+    assert_eq!(report["result"]["checked"], 2);
+    assert_eq!(report["result"]["passed"], true);
+
+    example["load"]["p95_latency_ms"] = json!(140);
+    let report = invoke("perf-budgets", example.clone()).await.unwrap();
+    assert_eq!(report["result"]["passed"], false);
+    assert_eq!(
+        report["result"]["violations"][0]["metric"],
+        "p95_latency_ms"
+    );
+    example["load"]
+        .as_object_mut()
+        .unwrap()
+        .remove("status_codes");
+    assert!(invoke("perf-budgets", example)
+        .await
+        .unwrap_err()
+        .contains("status_codes"));
+
     for payload in [
         json!({}),
         json!({"vitals": {}}),

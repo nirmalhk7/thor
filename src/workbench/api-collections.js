@@ -1,10 +1,31 @@
 "use strict";
 const POSTMAN_SCHEMA = "https://schema.getpostman.com/json/collection/v2.1.0/collection.json";
 const SECRET_NAME = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|.*api[_-]?key.*|.*token.*|.*secret.*|.*password.*)$/i;
+function parseTemplateUrl(raw, mask) {
+  const address = raw.trim();
+  const base = address.match(/^\{\{[^}]+\}\}(?=[/?#]|$)/)?.[0];
+  const authority = base ?? address.match(/^https?:\/\/[^/?#\\]+/i)?.[0] ?? "";
+  // URL requires a numeric port, so use a temporary value for validation.
+  const port = authority.match(/:\d*(?:\{\{[^}]+\}\}\d*)+$/)?.[0] ?? "";
+  const suffix = address.slice(authority.length);
+  const addressToParse = port ? authority.slice(0, -port.length) + ":65535" + suffix : address;
+  const url = new URL((base ? "https://" : "") + mask(addressToParse));
+  if (port) url.port = "";
+  const path = suffix.split(/[?#]/, 1)[0];
+  // Base and path variables can expand to multiple segments before dot segments are resolved.
+  const preservePath = base || (authority && path.startsWith("/") && /\{\{[^}]+\}\}/.test(path));
+  function serialize() {
+    if (!port && !preservePath) return url.href;
+    const hash = url.href.indexOf("#");
+    return (base ?? url.origin) + port + (preservePath ? path : url.pathname) + url.search +
+      (hash < 0 ? "" : url.href.slice(hash));
+  }
+  return { url, serialize };
+}
 function pairsFromUrl(url) {
   const raw = typeof url === "string" ? url : url?.raw;
   if (typeof raw !== "string" || !raw.trim()) throw new Error("Collection request is missing a URL.");
-  try { new URL(raw.replace(/\{\{[^}]+\}\}/g, "thor-placeholder")); }
+  try { parseTemplateUrl(raw, value => value.replace(/\{\{[^}]+\}\}/g, "thor-placeholder")); }
   catch { throw new Error("Collection request has an invalid URL."); }
   const hash = raw.indexOf("#");
   const address = hash < 0 ? raw : raw.slice(0, hash);
@@ -65,7 +86,7 @@ function exportUrl(request) {
     variables.push(variable);
     return `${prefix}${variables.length - 1}-`;
   });
-  const url = new URL(mask(request.url));
+  const { url, serialize } = parseTemplateUrl(request.url, mask);
   url.username = "";
   url.password = "";
   const restore = value => value.replace(new RegExp(`${prefix}(\\d+)-`, "g"), (_, index) => variables[index]);
@@ -73,7 +94,7 @@ function exportUrl(request) {
   const redacted = mask("{{redacted_secret}}");
   url.search = "";
   for (const [key, value] of parameters) url.searchParams.append(key, SECRET_NAME.test(restore(key)) ? redacted : value);
-  return restore(url.href);
+  return restore(serialize());
 }
 function exportCollection(name, documents) {
   return {info:{name:String(name||"Thor collection").slice(0,160),schema:POSTMAN_SCHEMA},item:documents.map(doc=>{

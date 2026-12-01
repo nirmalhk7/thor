@@ -23,7 +23,10 @@ class ControlCenterUiTests(unittest.TestCase):
         cls.expect = staticmethod(expect)
         root = Path(__file__).resolve().parents[1] / "src" / "workbench"
         inputs = json.loads((root / "feature_inputs.json").read_text(encoding="utf-8"))
-        cls.inputs = {slug: inputs[slug] for slug in ("css-cascade", "performance-sla")}
+        cls.inputs = {
+            slug: inputs[slug]
+            for slug in ("css-cascade", "performance-sla", "perf-budgets", "contract-testing")
+        }
         server = ThreadingHTTPServer(
             ("127.0.0.1", 0), functools.partial(QuietHandler, directory=root)
         )
@@ -52,7 +55,15 @@ class ControlCenterUiTests(unittest.TestCase):
                         {name:"First tool", slug:"first", category:"QA", enabled:true, status:"Ready",
                          input:window.inputContracts["css-cascade"]},
                         {name:"Second tool", slug:"second", category:"QA", enabled:true, status:"Ready",
-                         input:window.inputContracts["performance-sla"]}
+                         input:window.inputContracts["performance-sla"]},
+                        {name:"Perf Budgets", slug:"perf-budgets", category:"Performance", enabled:true, status:"Ready",
+                         input:window.inputContracts["perf-budgets"]},
+                        {name:"Contract Testing", slug:"contract-testing", category:"QA", enabled:true, status:"Ready",
+                         input:window.inputContracts["contract-testing"]},
+                        ...Array.from({length:140}, (_, index) => ({
+                            name:"Fixture " + (index + 5), slug:"fixture-" + (index + 5),
+                            category:"Frontend", enabled:index !== 139, status:"Ready"
+                        }))
                     ]));
                     return;
                 }
@@ -71,7 +82,8 @@ class ControlCenterUiTests(unittest.TestCase):
     def test_keyboard_selection_keeps_focus_and_reselection_keeps_input(self):
         first = self.pick("First tool")
         second = self.pick("Second tool")
-        self.page.get_by_label("Find a feature").focus()
+        search = self.page.get_by_label("Find a feature")
+        search.focus()
         self.page.keyboard.press("Tab")
         self.expect(first).to_be_focused()
         self.page.keyboard.press("Enter")
@@ -81,12 +93,52 @@ class ControlCenterUiTests(unittest.TestCase):
         first.focus()
         self.page.keyboard.press("Space")
         self.expect(self.page.get_by_label("Input JSON")).to_have_value('{"draft":true}')
+        contract = self.page.locator("#feature-input-contract summary").first
         self.page.keyboard.press("Tab")
+        self.expect(contract).to_be_focused()
+        self.page.keyboard.press("Shift+Tab")
+        self.expect(first).to_be_focused()
+        self.page.keyboard.press("Shift+Tab")
+        self.expect(search).to_be_focused()
+        self.page.keyboard.press("Tab")
+        self.page.keyboard.press("ArrowDown")
         self.expect(second).to_be_focused()
+        self.expect(first).to_have_attribute("aria-pressed", "true")
         self.page.keyboard.press("Space")
         self.expect(second).to_be_focused()
         self.expect(second).to_have_attribute("aria-pressed", "true")
         self.expect(first).to_have_attribute("aria-pressed", "false")
+
+    def test_catalog_arrows_reach_all_entries_with_one_tab_stop(self):
+        group = self.page.get_by_role("group", name="Registered features")
+        self.expect(group).to_have_accessible_description(
+            "Use Up and Down to browse, and Enter or Space to select."
+        )
+        self.expect(self.page.locator("#feature-count")).to_have_text(
+            "144 of 144 registered features"
+        )
+        self.expect(group.get_by_role("button")).to_have_count(144)
+        first = self.pick("First tool")
+        last = group.get_by_role("button", name="Fixture 144 Frontend · Disabled")
+        self.page.get_by_label("Find a feature").focus()
+        self.page.keyboard.press("Tab")
+        self.expect(first).to_be_focused()
+        self.page.keyboard.press("ArrowUp")
+        self.expect(first).to_be_focused()
+        self.page.keyboard.press("End")
+        self.expect(last).to_be_focused()
+        self.page.keyboard.press("ArrowDown")
+        self.expect(last).to_be_focused()
+        self.expect(group.locator('button[tabindex="0"]')).to_have_count(1)
+        self.page.keyboard.press("ArrowUp")
+        self.expect(group.get_by_role("button", name="Fixture 143 Frontend · Ready")).to_be_focused()
+        self.page.keyboard.press("Home")
+        self.expect(first).to_be_focused()
+        self.page.keyboard.press("End")
+        self.page.keyboard.press("Enter")
+        self.expect(last).to_have_attribute("aria-pressed", "true")
+        self.expect(self.page.get_by_role("button", name="Run feature")).to_be_disabled()
+        self.assertEqual(self.page.evaluate("window.invocations"), [])
 
     def test_filter_keeps_selection_and_restores_original_order(self):
         first = self.pick("First tool")
@@ -98,12 +150,26 @@ class ControlCenterUiTests(unittest.TestCase):
         self.expect(self.pick("Second tool")).to_be_hidden()
         self.expect(self.page.get_by_role("heading", name="Second tool")).to_be_visible()
         self.expect(search).to_be_focused()
+        self.page.keyboard.press("Tab")
+        self.expect(first).to_be_focused()
+        self.page.keyboard.press("ArrowDown")
+        self.expect(first).to_be_focused()
+        self.expect(first).to_have_attribute("aria-pressed", "false")
+        self.page.keyboard.press("Shift+Tab")
 
         search.fill("no match")
         empty = self.page.get_by_text("No features match. Try another name or domain.", exact=True)
         self.expect(empty).to_be_visible()
+        self.expect(self.page.locator("#feature-count")).to_have_text("0 of 144 registered features")
+        self.expect(self.page.locator('#features button[tabindex="0"]')).to_have_count(0)
+        self.page.keyboard.press("Tab")
+        self.expect(self.page.locator("#feature-input-contract summary").first).to_be_focused()
+        self.page.keyboard.press("Shift+Tab")
+        self.expect(search).to_be_focused()
 
         search.clear()
+        self.page.keyboard.press("Tab")
+        self.expect(self.pick("Second tool")).to_be_focused()
         buttons = self.page.locator("#features").get_by_role("button")
         self.expect(buttons.nth(0)).to_have_accessible_name("First tool QA · Ready")
         self.expect(buttons.nth(1)).to_have_accessible_name("Second tool QA · Ready")
@@ -118,7 +184,8 @@ class ControlCenterUiTests(unittest.TestCase):
         run.click()
         self.page.evaluate("location.hash = 'second'")
         self.expect(self.page.get_by_role("heading", name="Second tool")).to_be_visible()
-        self.expect(run).to_be_disabled()
+        self.expect(run).to_have_attribute("aria-disabled", "true")
+        self.assertFalse(run.evaluate("(button) => button.disabled"))
         payload = self.page.get_by_label("Input JSON")
         payload.fill('{"current":true}')
         self.page.evaluate("window.finish()")
@@ -209,3 +276,24 @@ class ControlCenterUiTests(unittest.TestCase):
         self.expect(contract).to_contain_text("takes no pasted evidence")
         self.expect(contract.locator("dt")).to_have_count(0)
         self.expect(contract.get_by_text("Local example", exact=True)).to_be_hidden()
+
+    def test_budget_and_response_contract_help_matches_the_local_examples(self):
+        contract = self.page.locator("#feature-input-contract")
+        payload = self.page.get_by_label("Input JSON")
+        for slug, name, details in [
+            ("perf-budgets", "Perf Budgets Performance · Ready", ("status_codes", "max_p95_latency_ms")),
+            ("contract-testing", "Contract Testing QA · Ready", ("response_schema", "explicit JSON null")),
+        ]:
+            with self.subTest(slug=slug):
+                self.page.get_by_role("button", name=name).click()
+                for detail in details:
+                    self.expect(contract).to_contain_text(detail)
+                contract.get_by_text("Local example", exact=True).click()
+                contract.get_by_role("button", name="Load local example").click()
+                example = self.inputs[slug]["example"]
+                self.assertEqual(json.loads(payload.input_value()), example)
+                self.page.get_by_role("button", name="Run feature").click()
+                self.assertEqual(self.page.evaluate("window.invocations.at(-1)"), {
+                    "command": "feature_invoke", "slug": slug, "payload": example,
+                })
+                self.page.evaluate("window.finish()")

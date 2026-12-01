@@ -1,19 +1,29 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>API — Thor</title><link rel="stylesheet" href="/workbench.css"><script defer src="/api-collections.js"></script><script defer src="/workbench.js"></script></head>
-<body>
-<aside aria-label="Saved API requests">
-  <a class="workspace-home" href="/">Thor <span>Workspace</span></a>
-  <h1>API workspace</h1>
-  <label for="project">Project</label><select id="project"><option value="">Select a project</option></select>
-  <form id="project-form"><label class="sr-only" for="project-name">New project name</label><input id="project-name" placeholder="New project name" required maxlength="120"><button type="submit">Create</button></form>
-  <div class="section-label">Saved requests</div><nav id="requests" aria-label="Requests"><p class="muted">Create a project to keep requests.</p></nav>
-  <button id="new-request" class="quiet">New request</button>
-  <div class="collection-actions"><label class="quiet import-collection">Import environment<input id="environment-file" type="file" accept="application/json,.json"></label><button id="export-environment" class="quiet" type="button">Export variables (redacted)</button><label class="quiet import-collection">Import collection<input id="collection-file" type="file" accept="application/json,.json"></label><button id="export-collection" class="quiet" type="button">Export saved requests</button></div>
-  <a class="workspace-security" href="/security">Security analyzers</a>
-  <p class="aside-note">Requests persist. Browsing history stays separate.</p>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>API — Thor</title><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/workbench.css"><script defer src="/api-collections.js"></script><script defer src="/workbench.js"></script></head>
+<body class="api-workbench">
+<header class="tool-bar">
+  <div class="tool-identity"><a href="/">Thor workspace</a><span>API workspace</span></div>
+  <div class="tool-navigation">
+    <nav aria-label="Related Thor tools"><a href="/security">Security</a></nav>
+    <span class="tool-sites">Switch pages in Sites <kbd aria-label="Command K">⌘ K</kbd></span>
+  </div>
+</header>
+<div class="api-layout">
+<aside aria-label="API projects and saved requests">
+  <details id="api-projects" open>
+    <summary>Projects and saved requests</summary>
+    <div class="api-project-controls">
+      <label for="project">Project</label><select id="project"><option value="">Select a project</option></select>
+      <form id="project-form"><label class="sr-only" for="project-name">New project name</label><input id="project-name" placeholder="New project name" required maxlength="120"><button type="submit">Create</button></form>
+      <div class="section-label">Saved requests</div><nav id="requests" aria-label="Requests"><p class="muted">Create a project to keep requests.</p></nav>
+      <button id="new-request" class="quiet">New request</button>
+      <div class="collection-actions"><label class="quiet import-collection">Import environment<input id="environment-file" type="file" accept="application/json,.json"></label><button id="export-environment" class="quiet" type="button">Export variables (redacted)</button><label class="quiet import-collection">Import collection<input id="collection-file" type="file" accept="application/json,.json"></label><button id="export-collection" class="quiet" type="button">Export saved requests</button></div>
+      <p class="aside-note">Requests persist. Browsing history stays separate.</p>
+    </div>
+  </details>
 </aside>
-<main>
-  <header><div><h2>Request</h2><p class="muted">Send, inspect, and save a real HTTP exchange.</p></div><span id="dirty" class="muted">Unsaved</span></header>
+<main class="analyzer">
+  <header><div><h1>Request editor</h1><p class="muted">Send, inspect, and save a real HTTP exchange.</p></div><span id="dirty" class="muted">Unsaved</span></header>
   <form id="request-form">
     <div class="request-line"><label class="sr-only" for="method">HTTP method</label><input id="method" value="GET" aria-label="HTTP method" spellcheck="false" maxlength="24"><label class="sr-only" for="url">Request URL</label><input id="url" placeholder="https://api.example.com/resource" required spellcheck="false"><button id="send" type="submit">Send <kbd>⌘ ↵</kbd></button><button id="cancel" type="button" class="quiet" disabled>Cancel</button></div>
     <div class="editor-tabs" role="tablist" aria-label="Request options">
@@ -26,6 +36,8 @@
     <section id="panel-variables" class="editor-panel" role="tabpanel" aria-labelledby="tab-variables" hidden><label for="variables">Run variables (JSON object of strings)</label><p class="hint">Use {{name}} in URL, parameters, headers, or body. Values here are not saved.</p><textarea id="variables" spellcheck="false">{}</textarea></section>
     <section id="panel-checks" class="editor-panel" role="tabpanel" aria-labelledby="tab-checks" hidden><label for="response-checks">Response checks (JSON)</label><p class="hint">Optional status, exact header values, or JSON body fields. Send evaluates checks, and Save request keeps them with this request.</p><textarea id="response-checks" spellcheck="false" placeholder='{"status":200,"headers":{"content-type":"application/json"},"json":{"ok":true}}'>{}</textarea></section>
   </form>
-  <div class="save-line"><label class="sr-only" for="request-title">Request name</label><input id="request-title" placeholder="Request name" maxlength="160"><button id="save" class="quiet">Save request</button><span id="save-status" class="muted" role="status"></span></div>
+  <div id="request-save-line" class="save-line"><label class="sr-only" for="request-title">Request name</label><input id="request-title" placeholder="Request name" maxlength="160"><button id="save" class="quiet">Save request</button><span id="save-status" class="muted" role="status"></span></div>
   <section class="response" aria-labelledby="response-heading"><div class="response-bar"><h2 id="response-heading">Response</h2><span id="response-summary" class="muted">No request sent</span><button id="copy-response" class="quiet" disabled>Copy body</button></div><p id="message" role="status" aria-live="polite">Enter a URL and send a request.</p><details id="response-headers" hidden><summary>Response headers</summary><pre id="response-header-text"></pre></details><pre id="response-body" tabindex="0" aria-label="Response body"></pre><ul id="check-results" aria-label="Response check results"></ul></section>
-</main></body></html>
+</main>
+</div>
+</body></html>
