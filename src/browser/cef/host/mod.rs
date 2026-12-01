@@ -731,7 +731,14 @@ wrap_textfield_delegate! {
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size { Size { width: 400, height: theme::FIELD_HEIGHT } }
         fn minimum_size(&self, _view: Option<&mut View>) -> Size { Size { width: 150, height: theme::FIELD_HEIGHT } }
-        fn on_focus(&self, _view: Option<&mut View>) { palette::dismiss(); find::close(false); }
+        fn on_focus(&self, _view: Option<&mut View>) {
+            // Activating an overlay can focus the address field synchronously
+            // while the palette is still updating its native views.
+            let mut task = AddressFocusTask::new();
+            if post_task(ThreadId::UI, Some(&mut task)) != 1 {
+                crate::thor_warn!("thor::cef", "CEF rejected the address focus update");
+            }
+        }
     }
     impl TextfieldDelegate {
         fn on_key_event(&self, textfield: Option<&mut Textfield>, event: Option<&KeyEvent>) -> i32 {
@@ -742,6 +749,21 @@ wrap_textfield_delegate! {
             let url = crate::workbench::navigation_url(&url);
             if let Some(frame) = active_browser().and_then(|browser| browser.main_frame()) { frame.load_url(Some(&CefString::from(url.as_str()))); }
             1
+        }
+    }
+}
+
+wrap_task! {
+    struct AddressFocusTask;
+    impl Task {
+        fn execute(&self) {
+            let address = with_host(|host| host.address.clone()).flatten();
+            // Opening a drawer may move focus to its search field before the
+            // native activation finishes. Dismiss only if focus stayed here.
+            if address.is_some_and(|address| address.has_focus() == 1) {
+                palette::dismiss();
+                find::close(false);
+            }
         }
     }
 }

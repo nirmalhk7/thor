@@ -295,6 +295,39 @@ check("PR-29-Sites-native-pin-controls") {
     try key(53)
 }
 
+check("Sites survives window focus changes") {
+    try navigate("alpha")
+    for useToolbar in [true, false] {
+        try key(37, .maskCommand)  // Cmd+L returns focus to the address field.
+        guard app.hide() else { throw SmokeError("Could not hide Thor for the focus transition") }
+        let hiddenDeadline = Date().addingTimeInterval(5)
+        while !app.isHidden && Date() < hiddenDeadline { pause(0.05) }
+        guard app.isHidden else { throw SmokeError("Thor did not become hidden") }
+        _ = app.unhide()
+        _ = app.activate(options: [.activateIgnoringOtherApps])
+        let activeDeadline = Date().addingTimeInterval(5)
+        while NSWorkspace.shared.frontmostApplication?.processIdentifier != pid && Date() < activeDeadline {
+            pause(0.05)
+        }
+        if useToolbar {
+            try clickControl("Sites", visibleText: "⌘+K")
+        } else {
+            try key(40, .maskCommand)
+        }
+        _ = try waitForControl("Search sites")
+        try paste("Fixture Alpha")
+        _ = try waitForControl("Fixture Alpha — Open page")
+        try key(53)
+        _ = try matches("Fixture Alpha", exact: true)
+    }
+    try clickControl("Sites", visibleText: "⌘+K")
+    _ = try waitForControl("Search sites")
+    try clickControl("Address — Default identity", visibleText: "http://127.0.0.1:64791/alpha.html")
+    guard accessibleControl("Search sites") == nil else {
+        throw SmokeError("Sites remained open after the address field took focus")
+    }
+}
+
 check("PR-36-bookmarks-and-API") {
     try navigate("alpha")
     try toolbox("bookmark current page", "Bookmark current page")
