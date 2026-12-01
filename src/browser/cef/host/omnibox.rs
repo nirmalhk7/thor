@@ -6,6 +6,12 @@ use crate::workbench::HOME_URL;
 const PLACEHOLDER: &str = "Enter a URL or localhost address";
 const CERTIFICATE: &str = "Verified HTTPS certificate";
 
+wrap_button_delegate! {
+    struct CertificateIndicatorDelegate {}
+    impl ViewDelegate {}
+    impl ButtonDelegate {}
+}
+
 #[derive(Clone)]
 pub(super) struct Omnibox {
     preview: LabelButton,
@@ -15,7 +21,8 @@ pub(super) struct Omnibox {
 
 impl Omnibox {
     pub(super) fn create(row: &Panel, layout: &BoxLayout) -> anyhow::Result<Self> {
-        let lock = label_button_create(None, Some(&CefString::from("")))
+        let mut lock_delegate = CertificateIndicatorDelegate::new();
+        let lock = label_button_create(Some(&mut lock_delegate), Some(&CefString::from("")))
             .ok_or_else(|| anyhow::anyhow!("CEF certificate indicator unavailable"))?;
         lock.set_accessible_name(Some(&CefString::from(CERTIFICATE)));
         lock.set_tooltip_text(Some(&CefString::from(CERTIFICATE)));
