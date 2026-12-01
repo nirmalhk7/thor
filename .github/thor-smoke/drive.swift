@@ -29,20 +29,30 @@ func attribute<T>(_ element: AXUIElement, _ name: String) -> T? {
     return value as? T
 }
 
-func accessibleControl(_ name: String, role: String? = nil) -> AXUIElement? {
+func accessibilityElements(
+    limit: Int = .max,
+    matching predicate: ([String], String?) -> Bool
+) -> [AXUIElement] {
     var pending = [appElement]
     var visited = Set<CFHashCode>()
+    var matches: [AXUIElement] = []
     while let element = pending.popLast(), visited.count < 3000 {
         if !visited.insert(CFHash(element)).inserted { continue }
         let labels: [String] = ["AXTitle", "AXDescription"].compactMap { attribute(element, $0) }
-        let actualRole: String? = attribute(element, "AXRole")
-        if labels.contains(name) && (role == nil || role == actualRole) {
-            return element
+        if predicate(labels, attribute(element, "AXRole")) {
+            matches.append(element)
+            if matches.count == limit { break }
         }
         let children: [AXUIElement] = attribute(element, "AXChildren") ?? []
         pending.append(contentsOf: children.reversed())
     }
-    return nil
+    return matches
+}
+
+func accessibleControl(_ name: String, role: String? = nil) -> AXUIElement? {
+    accessibilityElements(limit: 1) { labels, actualRole in
+        labels.contains(name) && (role == nil || role == actualRole)
+    }.first
 }
 
 func waitForControl(_ name: String, role: String? = nil) throws -> AXUIElement {
@@ -210,13 +220,14 @@ func toolbox(_ query: String, _ choice: String, clickChoice: Bool = false, acces
     try paste(query)
     if clickChoice {
         if let accessibleChoice {
-            _ = try waitForControl(accessibleChoice)
-            try clickControl(accessibleChoice, visibleText: choice)
+            let selectedChoice = "\(accessibleChoice) — Selected"
+            _ = try waitForControl(selectedChoice, role: "AXButton")
+            try clickControl(selectedChoice, visibleText: choice, role: "AXButton")
         } else {
-            try clickText(choice, exact: true)
+            try clickText(choice)
         }
     } else {
-        _ = try matches(choice, exact: true)
+        _ = try matches(choice)
         try key(36)
     }
 }
@@ -293,6 +304,82 @@ check("PR-29-Sites-native-pin-controls") {
     try clickControl("Sites", visibleText: "⌘+K")
     _ = try waitForControl("Search sites")
     try key(53)
+}
+
+check("Toolbox native accessibility") {
+    let commands = [
+        ("Developer Control Center", "144 engineer features"),
+        ("API workspace", "Request editor"),
+    ]
+
+    func inspectSelection(_ selected: Int) throws {
+        let search = try waitForControl("Search toolbox")
+        let focused: Bool? = attribute(search, "AXFocused")
+        guard focused == true else { throw SmokeError("Toolbox search lost accessibility focus") }
+        let rows = accessibilityElements { labels, role in
+            role == "AXButton" && commands.contains { title, _ in
+                labels.contains { $0 == title || $0.hasPrefix("\(title) — ") }
+            }
+        }
+        guard rows.count == commands.count else {
+            throw SmokeError("Expected one button per Toolbox command, found \(rows.count) buttons")
+        }
+        for (index, command) in commands.enumerated() {
+            let (title, detail) = command
+            let expected = "\(title) — \(detail)" + (index == selected ? " — Selected" : "")
+            guard let row = rows.first(where: { row in
+                ["AXTitle", "AXDescription"].contains { name in
+                    let label: String? = attribute(row, name)
+                    return label == expected
+                }
+            }) else {
+                throw SmokeError("Expected Toolbox button '\(expected)'")
+            }
+            var actions: CFArray?
+            guard AXUIElementCopyActionNames(row, &actions) == .success,
+                  let names = actions as? [String], names.contains("AXPress") else {
+                throw SmokeError("Toolbox button '\(expected)' does not expose AXPress")
+            }
+        }
+        _ = try matches("\(selected + 1) of ")
+    }
+
+    func expectAPIWorkspace() throws {
+        let address = try waitForControl("Address — Default identity")
+        let deadline = Date().addingTimeInterval(8)
+        repeat {
+            let url: String? = attribute(address, "AXValue")
+            if url == "thor://workbench/api", accessibleControl("Search toolbox") == nil {
+                _ = try waitForControl("Request URL")
+                return
+            }
+            pause(0.2)
+        } while Date() < deadline
+        throw SmokeError("Toolbox activation did not open the API workspace")
+    }
+
+    try navigate("alpha", byClick: true)
+    try key(40, [.maskCommand, .maskShift])
+    try inspectSelection(0)
+    try key(125)
+    _ = try waitForControl("API workspace — Request editor — Selected", role: "AXButton")
+    try inspectSelection(1)
+    try key(126)
+    _ = try waitForControl("Developer Control Center — 144 engineer features — Selected", role: "AXButton")
+    try inspectSelection(0)
+    try key(125)
+    try key(36)
+    try expectAPIWorkspace()
+
+    try navigate("alpha", byClick: true)
+    try key(40, [.maskCommand, .maskShift])
+    _ = try waitForControl("Search toolbox")
+    try paste("replay request")
+    let row = try waitForControl("API workspace — Request editor — Selected", role: "AXButton")
+    guard AXUIElementPerformAction(row, "AXPress" as CFString) == .success else {
+        throw SmokeError("AXPress failed for the filtered Toolbox command")
+    }
+    try expectAPIWorkspace()
 }
 
 check("PR-36-bookmarks-and-API") {

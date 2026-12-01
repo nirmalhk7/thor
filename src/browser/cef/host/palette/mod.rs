@@ -364,6 +364,16 @@ fn render_results(menu: &mut Menu, height: i32) {
 }
 
 fn append_result(results: &Panel, item: &PaletteItem, selected: bool, index: usize, mode: Mode) {
+    let background = if selected {
+        theme::FIELD
+    } else {
+        theme::DRAWER
+    };
+    if mode == Mode::Toolbox {
+        append_toolbox_result(results, item, selected, index, background);
+        return;
+    }
+
     let Some(row) = panel_create(None) else {
         return;
     };
@@ -374,11 +384,6 @@ fn append_result(results: &Panel, item: &PaletteItem, selected: bool, index: usi
         ..Default::default()
     })) else {
         return;
-    };
-    let background = if selected {
-        theme::FIELD
-    } else {
-        theme::DRAWER
     };
     row.set_background_color(background);
     let mut delegate = ChoiceDelegate::new(Some(index));
@@ -462,6 +467,55 @@ fn append_result(results: &Panel, item: &PaletteItem, selected: bool, index: usi
     }
     pin::append_to_row(&row, mode, item, background);
     results.add_child_view(Some(&mut View::from(&row)));
+}
+
+fn append_toolbox_result(
+    results: &Panel,
+    item: &PaletteItem,
+    selected: bool,
+    index: usize,
+    background: u32,
+) {
+    let description = item.category.as_str();
+    let caption = if description.is_empty() {
+        item.title.clone()
+    } else {
+        format!("{} — {description}", item.title)
+    };
+    let mut delegate = ChoiceDelegate::new(Some(index));
+    let Some(button) = label_button_create(
+        Some(&mut delegate),
+        Some(&CefString::from(caption.as_str())),
+    ) else {
+        return;
+    };
+    if let Some(mut icon) = theme::icon(theme::Icon::Tool, theme::ICON) {
+        button.set_image(ButtonState::NORMAL, Some(&mut icon));
+    }
+    // CefLabelButton exposes an accessible name. Include selection there so
+    // the active command is identifiable while the search field retains focus.
+    if selected {
+        let name = format!("{caption} — Selected");
+        button.set_accessible_name(Some(&CefString::from(name.as_str())));
+    }
+    button.set_tooltip_text(Some(&CefString::from(caption.as_str())));
+    button.set_font_list(Some(&CefString::from(theme::FONT)));
+    button.set_horizontal_alignment(HorizontalAlignment::LEFT);
+    button.set_insets(Some(&Insets {
+        left: 5,
+        right: 5,
+        ..Default::default()
+    }));
+    let size = Size {
+        width: 0,
+        height: row_metrics(Mode::Toolbox).0,
+    };
+    button.set_minimum_size(Some(&size));
+    button.set_maximum_size(Some(&size));
+    button.set_focusable(1);
+    results.add_child_view(Some(&mut View::from(&button)));
+    button.set_background_color(background);
+    button.set_enabled_text_colors(theme::TEXT);
 }
 
 fn update_footer(menu: &Menu) {
