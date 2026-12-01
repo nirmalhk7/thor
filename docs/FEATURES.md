@@ -1565,22 +1565,39 @@ Local example
 
 Include at least one measurement with a matching threshold.
 
-- `vitals` (object, alternative evidence). Provide measured lcp_ms, inp_ms, cls, tbt_ms, or ttfb_ms. Synthetic values do not gate budgets.
-- `load` (object, alternative evidence). A complete LoadMetrics report with request counts, throughput, and latency measurements.
-- `resources` (object, alternative evidence). Measured transfer_bytes, decoded_bytes, and lcp_media_bytes. Decoded inflation also needs transfer bytes.
-- `budgets` (object, optional). Core Web Vitals thresholds apply by default. Supply overrides as a complete set of desired gates, such as max_lcp_ms or max_transfer_bytes. Unspecified gates are skipped when this object is supplied.
+- `vitals` (object, alternative evidence). Provide measured non-negative numbers for any of lcp_ms, inp_ms, cls, tbt_ms, and ttfb_ms. Set synthetic to true to exclude synthetic vitals from budget checks.
+- `load` (object, alternative evidence). Paste a LoadMetrics report. Include non-negative integers for total_requests, successful_requests, failed_requests, and total_bytes. Include numbers for duration_secs, rps, min_latency_ms, max_latency_ms, avg_latency_ms, p50_latency_ms, p90_latency_ms, p95_latency_ms, and p99_latency_ms. Include status_codes as an object mapping status codes to counts. total_requests must be positive for load gates to run.
+- `resources` (object, alternative evidence). Provide measured non-negative integers for any of transfer_bytes, decoded_bytes, and lcp_media_bytes. Decoded inflation requires both decoded_bytes and a positive transfer_bytes. Put these measurements here to check resource gates.
+- `budgets` (object, optional). Supported gates are max_lcp_ms, max_inp_ms, max_cls, max_tbt_ms, max_ttfb_ms, max_p95_latency_ms, max_p99_latency_ms, max_error_rate (a fraction from 0 to 1), min_rps, max_transfer_bytes, max_decoded_inflation_ratio, and max_lcp_media_bytes. Byte limits are non-negative integers. Other limits are numbers. Include only the gates you want, or omit budgets to use Thor’s default thresholds.
 
 Local example
 
 ```json
 {
   "vitals": {
-    "lcp_ms": 1500,
-    "cls": 0.04
+    "lcp_ms": 1500
+  },
+  "load": {
+    "total_requests": 10,
+    "successful_requests": 10,
+    "failed_requests": 0,
+    "total_bytes": 1500,
+    "duration_secs": 2,
+    "rps": 5,
+    "min_latency_ms": 20,
+    "max_latency_ms": 100,
+    "avg_latency_ms": 54,
+    "p50_latency_ms": 50,
+    "p90_latency_ms": 75,
+    "p95_latency_ms": 100,
+    "p99_latency_ms": 100,
+    "status_codes": {
+      "200": 10
+    }
   },
   "budgets": {
     "max_lcp_ms": 2500,
-    "max_cls": 0.1
+    "max_p95_latency_ms": 120
   }
 }
 ```
@@ -2311,8 +2328,8 @@ Local example
 
 `contract-testing`
 
-- `interactions` (non-empty array of objects, required). Each expectation has description, method, path, expected_status, and optional response_schema.
-- `actuals` (array of objects, required). Captured exchanges with method, path, status, and optional JSON body.
+- `interactions` (non-empty array of objects, required). Each expectation has description, method, and path strings, plus an integer expected_status. The optional response_schema object supports type, required, properties, and items.
+- `actuals` (array of objects, required). Each captured exchange has method and path strings and an integer status. Include a JSON body when the matching expectation specifies response_schema. Use an explicit JSON null for a captured null body.
 
 Local example
 

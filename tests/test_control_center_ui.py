@@ -23,7 +23,10 @@ class ControlCenterUiTests(unittest.TestCase):
         cls.expect = staticmethod(expect)
         root = Path(__file__).resolve().parents[1] / "src" / "workbench"
         inputs = json.loads((root / "feature_inputs.json").read_text(encoding="utf-8"))
-        cls.inputs = {slug: inputs[slug] for slug in ("css-cascade", "performance-sla")}
+        cls.inputs = {
+            slug: inputs[slug]
+            for slug in ("css-cascade", "performance-sla", "perf-budgets", "contract-testing")
+        }
         server = ThreadingHTTPServer(
             ("127.0.0.1", 0), functools.partial(QuietHandler, directory=root)
         )
@@ -53,9 +56,13 @@ class ControlCenterUiTests(unittest.TestCase):
                          input:window.inputContracts["css-cascade"]},
                         {name:"Second tool", slug:"second", category:"QA", enabled:true, status:"Ready",
                          input:window.inputContracts["performance-sla"]},
-                        ...Array.from({length:142}, (_, index) => ({
-                            name:"Fixture " + (index + 3), slug:"fixture-" + (index + 3),
-                            category:"Frontend", enabled:index !== 141, status:"Ready"
+                        {name:"Perf Budgets", slug:"perf-budgets", category:"Performance", enabled:true, status:"Ready",
+                         input:window.inputContracts["perf-budgets"]},
+                        {name:"Contract Testing", slug:"contract-testing", category:"QA", enabled:true, status:"Ready",
+                         input:window.inputContracts["contract-testing"]},
+                        ...Array.from({length:140}, (_, index) => ({
+                            name:"Fixture " + (index + 5), slug:"fixture-" + (index + 5),
+                            category:"Frontend", enabled:index !== 139, status:"Ready"
                         }))
                     ]));
                     return;
@@ -269,3 +276,24 @@ class ControlCenterUiTests(unittest.TestCase):
         self.expect(contract).to_contain_text("takes no pasted evidence")
         self.expect(contract.locator("dt")).to_have_count(0)
         self.expect(contract.get_by_text("Local example", exact=True)).to_be_hidden()
+
+    def test_budget_and_response_contract_help_matches_the_local_examples(self):
+        contract = self.page.locator("#feature-input-contract")
+        payload = self.page.get_by_label("Input JSON")
+        for slug, name, details in [
+            ("perf-budgets", "Perf Budgets Performance · Ready", ("status_codes", "max_p95_latency_ms")),
+            ("contract-testing", "Contract Testing QA · Ready", ("response_schema", "explicit JSON null")),
+        ]:
+            with self.subTest(slug=slug):
+                self.page.get_by_role("button", name=name).click()
+                for detail in details:
+                    self.expect(contract).to_contain_text(detail)
+                contract.get_by_text("Local example", exact=True).click()
+                contract.get_by_role("button", name="Load local example").click()
+                example = self.inputs[slug]["example"]
+                self.assertEqual(json.loads(payload.input_value()), example)
+                self.page.get_by_role("button", name="Run feature").click()
+                self.assertEqual(self.page.evaluate("window.invocations.at(-1)"), {
+                    "command": "feature_invoke", "slug": slug, "payload": example,
+                })
+                self.page.evaluate("window.finish()")
