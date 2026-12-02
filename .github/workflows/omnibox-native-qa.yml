@@ -1,0 +1,70 @@
+name: Thor address bar packaged QA
+on:
+  push:
+    branches: [codex/thor-omnibox-native-qa]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: reference
+            revision: d5eb9dd24cdba9e2ab7a63b8b6b2fca56fb75d2b
+            tree: 94428666a450dac186df09f486e1c86c91b3d5b5
+            mode: address-reference
+          - name: original
+            revision: 07765e1468764bdeafdbd4086944ba19e98f6f7e
+            tree: bac25ae70ce39751e8aa4b5d0e7178ed390b3a5a
+            mode: address-candidate
+          - name: fixed
+            revision: 7a42123a7c812148ba6aaaaeaa204b2d7601eef5
+            tree: e30541218c769319021ddd8f55e38fc473eac72e
+            mode: full
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Pin one product revision and the common driver
+        run: |
+          test "$(git rev-parse HEAD^)" = "7a42123a7c812148ba6aaaaeaa204b2d7601eef5"
+          git show "7a42123a7c812148ba6aaaaeaa204b2d7601eef5:.github/thor-smoke/drive.swift" > "$RUNNER_TEMP/omnibox-ab.swift"
+          echo "df274d42fdd71018e83d62c90bd1b917561fbbce6ea18c2aa2968b8c26bd09dd  $RUNNER_TEMP/omnibox-ab.swift" | shasum -a 256 -c -
+          git checkout --detach "${{ matrix.revision }}"
+          test "$(git rev-parse HEAD^{tree})" = "${{ matrix.tree }}"
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          cache-on-failure: true
+      - name: Compile native UI driver
+        run: swiftc "$RUNNER_TEMP/omnibox-ab.swift" -o "$RUNNER_TEMP/thor-ui-driver"
+      - name: Stage and sign Thor.app
+        run: |
+          if ! command -v cmake >/dev/null || ! command -v ninja >/dev/null; then
+            brew install cmake ninja
+          fi
+          cargo build --locked --release --features cef-bundle --bin Thor --bin thor-labs --bin thor-package
+          "${CARGO_TARGET_DIR:-target}/release/thor-package" dist/cef
+          app=dist/cef/Thor.app
+          frameworks="$app/Contents/Frameworks"
+          codesign --force --sign - "$frameworks/Chromium Embedded Framework.framework"
+          for helper in "$frameworks"/Thor\ Helper*.app; do
+            codesign --force --sign - "$helper"
+          done
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+      - name: Launch packaged app and exercise the native controls
+        env:
+          THOR_SMOKE_MODE: ${{ matrix.mode }}
+        run: bash .github/thor-smoke/run.sh
+      - name: Upload fixture diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: thor-packaged-omnibox-${{ matrix.name }}
+          path: ${{ runner.temp }}/thor-smoke-report
+          if-no-files-found: ignore
