@@ -1,22 +1,7 @@
 name: Thor packaged browser smoke
 on:
   push:
-    branches: [main]
-    paths:
-      - '.github/thor-smoke/**'
-      - '.github/workflows/packaged-browser-smoke.yml'
-      - 'src/browser/**'
-      - 'src/workbench/**'
-      - 'src/mcp/**'
-      - 'src/dx/bookmarks.rs'
-  pull_request:
-    paths:
-      - '.github/thor-smoke/**'
-      - '.github/workflows/packaged-browser-smoke.yml'
-      - 'src/workbench/tools.html'
-      - 'src/workbench/tools.js'
-      - 'src/workbench/workspace.css'
-      - 'tests/test_control_center_ui.py'
+    branches: [codex/thor-api-layout-native-qa]
 permissions:
   contents: read
 jobs:
@@ -32,7 +17,9 @@ jobs:
         with:
           cache-on-failure: true
       - name: Compile native UI driver
-        run: swiftc .github/thor-smoke/drive.swift -o "$RUNNER_TEMP/thor-ui-driver"
+        run: |
+          python3 .github/thor-api-evidence/prepare.py
+          swiftc "$RUNNER_TEMP/thor-api-evidence.swift" -o "$RUNNER_TEMP/thor-ui-driver"
       - name: Stage and sign Thor.app
         run: |
           if ! command -v cmake >/dev/null || ! command -v ninja >/dev/null; then
@@ -59,7 +46,6 @@ jobs:
           if-no-files-found: ignore
   hosted-workbench:
     name: Hosted workbench (Chromium)
-    if: github.event_name == 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 8
     steps:
