@@ -87,6 +87,9 @@ impl Omnibox {
     }
 
     pub(super) fn focus(&self) {
+        // Dismissing an overlay can change native focus. Finish that before
+        // requesting the editor, especially when Cmd+L came from Find.
+        super::find::close(false);
         if self.editor.is_visible() == 0 {
             let preview = CefString::from(&self.preview.text()).to_string();
             let text = if preview == PLACEHOLDER { "" } else { &preview };
@@ -176,7 +179,7 @@ wrap_textfield_delegate! {
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size { address_size(400) }
         fn minimum_size(&self, _view: Option<&mut View>) -> Size { address_size(150) }
-        fn on_focus(&self, _view: Option<&mut View>) { super::palette::dismiss(); super::find::close(false); }
+        fn on_focus(&self, _view: Option<&mut View>) { super::palette::dismiss(); }
         fn on_blur(&self, _view: Option<&mut View>) {
             if let Some(omnibox) = with_host(|host| host.omnibox.clone()).flatten() {
                 omnibox.blur();

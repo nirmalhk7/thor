@@ -10,7 +10,8 @@ struct SmokeError: Error, CustomStringConvertible {
 
 struct VisibleText {
     let text: String
-    let point: CGPoint
+    let bounds: CGRect
+    var point: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
 }
 
 let pid = pid_t(CommandLine.arguments[1])!
@@ -18,6 +19,12 @@ let appElement = AXUIElementCreateApplication(pid)
 let report = URL(fileURLWithPath: CommandLine.arguments[2])
 let screenshot = report.appendingPathComponent("latest.png")
 let pause = { (seconds: TimeInterval) in Thread.sleep(forTimeInterval: seconds) }
+let smokeMode = ProcessInfo.processInfo.environment["THOR_SMOKE_MODE"] ?? "full"
+let referenceAddress = smokeMode == "address-reference"
+guard ["full", "address-candidate", "address-reference"].contains(smokeMode) else {
+    print("Unknown Thor smoke mode: \(smokeMode)")
+    exit(1)
+}
 
 func normalized(_ string: String) -> String {
     string.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
@@ -29,42 +36,102 @@ func attribute<T>(_ element: AXUIElement, _ name: String) -> T? {
     return value as? T
 }
 
-func accessibleControl(_ name: String, role: String? = nil) -> AXUIElement? {
-    var pending = [appElement]
+func accessibleElement(in root: AXUIElement = appElement, matching predicate: (AXUIElement) -> Bool) -> AXUIElement? {
+    var pending = [root]
     var visited = Set<CFHashCode>()
     while let element = pending.popLast(), visited.count < 3000 {
         if !visited.insert(CFHash(element)).inserted { continue }
-        let labels: [String] = ["AXTitle", "AXDescription"].compactMap { attribute(element, $0) }
-        let actualRole: String? = attribute(element, "AXRole")
-        let addressLabel = name.hasPrefix("Address — ") && name.hasSuffix(" identity")
-            && labels.contains { $0.hasPrefix(name + " · ") }
-        if (labels.contains(name) || addressLabel) && (role == nil || role == actualRole) {
-            return element
-        }
+        if predicate(element) { return element }
         let children: [AXUIElement] = attribute(element, "AXChildren") ?? []
         pending.append(contentsOf: children.reversed())
     }
     return nil
 }
 
-func waitForControl(_ name: String, role: String? = nil) throws -> AXUIElement {
+func accessibleControl(_ name: String, role: String? = nil, prefix: Bool = false) -> AXUIElement? {
+    accessibleElement { element in
+        let labels: [String] = ["AXTitle", "AXDescription"].compactMap { attribute(element, $0) }
+        let actualRole: String? = attribute(element, "AXRole")
+        return (role == nil || role == actualRole) && labels.contains {
+            $0 == name || (prefix && $0.hasPrefix(name + " "))
+                || (name == defaultAddressName && $0.hasPrefix(name + " · "))
+        }
+    }
+}
+
+func hasPressAction(_ element: AXUIElement) -> Bool {
+    var actions: CFArray?
+    guard AXUIElementCopyActionNames(element, &actions) == .success,
+          let names = actions as? [String] else { return false }
+    return names.contains(kAXPressAction)
+}
+
+func waitForControl(_ name: String, role: String? = nil, prefix: Bool = false) throws -> AXUIElement {
     let deadline = Date().addingTimeInterval(8)
     repeat {
-        if let control = accessibleControl(name, role: role) { return control }
+        if let control = accessibleControl(name, role: role, prefix: prefix) { return control }
         pause(0.2)
     } while Date() < deadline
     throw SmokeError("Could not find accessible control '\(name)'")
 }
 
-func accessiblePoint(_ name: String, role: String? = nil) -> CGPoint? {
-    guard let element = accessibleControl(name, role: role),
-          let position: AXValue = attribute(element, "AXPosition"),
+func accessibleBounds(_ element: AXUIElement) -> CGRect? {
+    guard let position: AXValue = attribute(element, "AXPosition"),
           let size: AXValue = attribute(element, "AXSize") else { return nil }
     var point = CGPoint.zero
     var extent = CGSize.zero
     guard AXValueGetValue(position, .cgPoint, &point), AXValueGetValue(size, .cgSize, &extent),
           extent.width > 0, extent.height > 0 else { return nil }
-    return CGPoint(x: point.x + extent.width / 2, y: point.y + extent.height / 2)
+    return CGRect(origin: point, size: extent)
+}
+
+func accessiblePoint(_ name: String, role: String? = nil) -> CGPoint? {
+    guard let element = accessibleControl(name, role: role), let bounds = accessibleBounds(element) else { return nil }
+    return CGPoint(x: bounds.midX, y: bounds.midY)
+}
+
+func waitForAccessibleText(_ text: String, in root: AXUIElement = appElement) throws {
+    let deadline = Date().addingTimeInterval(8)
+    repeat {
+        if accessibleElement(in: root, matching: { element in
+            let value: String? = attribute(element, "AXValue")
+            return value?.contains(text) == true
+        }) != nil { return }
+        pause(0.2)
+    } while Date() < deadline
+    throw SmokeError("Expected accessible content '\(text)'")
+}
+
+func waitForHeading(_ text: String) throws {
+    let deadline = Date().addingTimeInterval(8)
+    repeat {
+        if accessibleElement(matching: { element in
+            let role: String? = attribute(element, "AXRole")
+            return role == "AXHeading" && accessibleElement(in: element, matching: { child in
+                ["AXTitle", "AXDescription", "AXValue"].contains { key in
+                    let value: String? = attribute(child, key)
+                    return value == text
+                }
+            }) != nil
+        }) != nil { return }
+        pause(0.2)
+    } while Date() < deadline
+    throw SmokeError("Expected accessible heading '\(text)'")
+}
+
+func pressControl(_ name: String, prefix: Bool = false) throws {
+    let deadline = Date().addingTimeInterval(8)
+    repeat {
+        if let control = accessibleControl(name, prefix: prefix), hasPressAction(control),
+           let enabled: Bool = attribute(control, "AXEnabled"), enabled {
+            guard AXUIElementPerformAction(control, kAXPressAction as CFString) == .success else {
+                throw SmokeError("Could not press accessible button '\(name)'")
+            }
+            return
+        }
+        pause(0.2)
+    } while Date() < deadline
+    throw SmokeError("Accessible button '\(name)' stayed disabled")
 }
 
 func capture() throws -> [VisibleText] {
@@ -86,9 +153,11 @@ func capture() throws -> [VisibleText] {
         let rect = observation.boundingBox
         return VisibleText(
             text: text,
-            point: CGPoint(
-                x: display.minX + rect.midX * display.width,
-                y: display.minY + (1 - rect.midY) * display.height
+            bounds: CGRect(
+                x: display.minX + rect.minX * display.width,
+                y: display.minY + (1 - rect.maxY) * display.height,
+                width: rect.width * display.width,
+                height: rect.height * display.height
             )
         )
     }.sorted { $0.point.y < $1.point.y }
@@ -225,8 +294,7 @@ func toolbox(_ query: String, _ choice: String, clickChoice: Bool = false, acces
 
 let defaultAddressName = "Address — Default identity"
 
-func currentAddress() throws -> String? {
-    let control = try waitForControl(defaultAddressName)
+func addressValue(_ control: AXUIElement) -> String? {
     let prefix = defaultAddressName + " · "
     for key in ["AXTitle", "AXDescription"] {
         if let label: String = attribute(control, key), label.hasPrefix(prefix) {
@@ -236,15 +304,47 @@ func currentAddress() throws -> String? {
     return attribute(control, "AXValue")
 }
 
+func currentAddress() throws -> String? {
+    addressValue(try waitForControl(defaultAddressName))
+}
+
+func waitForAddressValue(_ expected: String?, editing: Bool = false) throws -> AXUIElement {
+    let deadline = Date().addingTimeInterval(8)
+    var lastValue: String?
+    repeat {
+        if let control = accessibleControl(defaultAddressName, role: editing ? "AXTextField" : nil) {
+            lastValue = addressValue(control)
+            let focused: Bool? = attribute(control, "AXFocused")
+            let focusedElement: AXUIElement? = attribute(appElement, "AXFocusedUIElement")
+            let isFocused = focused == true || focusedElement.map { CFEqual(control, $0) } == true
+            if (expected == nil || lastValue == expected) && (!editing || isFocused) { return control }
+        }
+        pause(0.2)
+    } while Date() < deadline
+    throw SmokeError("Expected \(editing ? "focused editor" : "address") '\(expected ?? "with any value")', got '\(lastValue ?? "missing")'")
+}
+
+func assertFixtureNavigation(_ page: String) throws {
+    try waitForHeading("Fixture \(page.capitalized)")
+    _ = try waitForAddressValue("http://127.0.0.1:64791/\(page).html")
+}
+
+func submitFixtureAddress(_ page: String) throws {
+    let url = "http://127.0.0.1:64791/\(page).html"
+    try replace(url)
+    _ = try waitForAddressValue(url, editing: true)
+    try key(36)
+    try assertFixtureNavigation(page)
+}
+
 func navigate(_ page: String, byClick: Bool = false) throws {
     if byClick {
         try clickControl("Address — Default identity", visibleText: "Enter a URL or localhost address")
     } else {
         try key(37, .maskCommand)
     }
-    try replace("http://127.0.0.1:64791/\(page).html")
-    try key(36)
-    _ = try matches("Fixture \(page.capitalized)", exact: true)
+    _ = try waitForAddressValue(nil, editing: true)
+    try submitFixtureAddress(page)
 }
 
 let startupLimit = Date().addingTimeInterval(12)
@@ -270,6 +370,9 @@ do {
 
 var failures = 0
 func check(_ label: String, _ body: () throws -> Void) {
+    if smokeMode != "full" && !["Address native controls", "Find-in-Page", "New-window-link-isolation"].contains(label) {
+        return
+    }
     do {
         try body()
         print("PASS \(label)")
@@ -310,31 +413,63 @@ check("PR-29-Sites-native-pin-controls") {
     try key(53)
 }
 
-check("Address click selects the full URL without Cmd+A") {
+check("Address native controls") {
     try navigate("alpha")
     let url = "http://127.0.0.1:64791/alpha.html"
-    guard try currentAddress() == url else { throw SmokeError("Address preview did not show the current URL") }
+    try clickText("Fixture Alpha", exact: true)
+    let preview = try waitForControl(defaultAddressName, role: referenceAddress ? "AXTextField" : "AXButton")
+    guard addressValue(preview) == url, let bounds = accessibleBounds(preview) else {
+        throw SmokeError("Address preview did not expose the current URL and bounds")
+    }
+    guard let rendered = try capture().first(where: { $0.text.contains(url) && bounds.contains($0.point) }) else {
+        throw SmokeError("Could not locate the rendered URL inside the address control")
+    }
+    let rightInset = bounds.maxX - rendered.bounds.maxX
+    print("Address rendering right inset=\(rightInset)pt width=\(bounds.width)pt")
+    try FileManager.default.copyItem(at: screenshot, to: report.appendingPathComponent("address-rendering.png"))
+    if !referenceAddress && !(rightInset >= -4 && rightInset <= 24) {
+        throw SmokeError("The rendered URL did not align with the right edge of the address control")
+    }
     guard accessibleControl("Verified HTTPS certificate") == nil else {
         throw SmokeError("Plain HTTP must not show a verified-certificate lock")
     }
-    try clickControl(defaultAddressName, visibleText: url)
-    _ = try waitForControl(defaultAddressName, role: "AXTextField")
+    try click(CGPoint(x: bounds.midX, y: bounds.midY))
+    let editor = try waitForAddressValue(url, editing: true)
     NSPasteboard.general.clearContents()
     try key(8, .maskCommand)
-    guard NSPasteboard.general.string(forType: .string) == url else {
+    let copiedFullAddress = NSPasteboard.general.string(forType: .string) == url
+    print("Address first click copied full URL: \(copiedFullAddress)")
+    if !referenceAddress && !copiedFullAddress {
         throw SmokeError("First address click did not select the full URL")
     }
     pause(0.65)
-    try clickControl(defaultAddressName, visibleText: url, role: "AXTextField")
+    guard let editorBounds = accessibleBounds(editor) else { throw SmokeError("Address editor bounds unavailable") }
+    try click(CGPoint(x: editorBounds.minX + 30, y: editorBounds.midY))
     NSPasteboard.general.clearContents()
     try key(8, .maskCommand)
-    guard NSPasteboard.general.string(forType: .string) != url else {
-        throw SmokeError("Second address click should place the caret, not select the full URL")
+    guard NSPasteboard.general.string(forType: .string)?.isEmpty != false else {
+        throw SmokeError("Second address click left selected text")
+    }
+    try key(7) // x
+    guard let edited = addressValue(editor), edited.count == url.count + 1,
+          edited.replacingOccurrences(of: "x", with: "") == url else {
+        throw SmokeError("Second address click did not leave an insertion caret")
     }
     try key(37, .maskCommand)
+    NSPasteboard.general.clearContents()
+    try key(8, .maskCommand)
+    guard NSPasteboard.general.string(forType: .string) == edited else {
+        throw SmokeError("Cmd+L did not select the full address editor text")
+    }
     try paste("http://127.0.0.1:64791/beta.html")
+    _ = try waitForAddressValue("http://127.0.0.1:64791/beta.html", editing: true)
     try key(36)
-    _ = try matches("Fixture Beta", exact: true)
+    try assertFixtureNavigation("beta")
+    try navigate("alpha")
+    try navigate("beta")
+    guard accessibleControl("Verified HTTPS certificate") == nil else {
+        throw SmokeError("Repeated plain HTTP navigation showed a verified-certificate lock")
+    }
 }
 
 check("PR-36-bookmarks-and-API") {
@@ -357,16 +492,17 @@ check("PR-36-bookmarks-and-API") {
     try clickControl("Request URL", visibleText: "https://api.example.com/resource")
     try paste("http://127.0.0.1:64791/response.json")
     try key(36, .maskCommand)
-    _ = try matches("Request completed.")
-    try clickText("Copy body", exact: true)
+    try waitForAccessibleText("200 · ")
+    NSPasteboard.general.clearContents()
+    try pressControl("Copy body")
     let clipboardDeadline = Date().addingTimeInterval(3)
-    while NSPasteboard.general.string(forType: .string)?.contains("thor-local-smoke-ok") != true {
-        if Date() >= clipboardDeadline {
-            try key(121)
-            _ = try matches("thor-local-smoke-ok")
-            break
-        }
+    while NSPasteboard.general.string(forType: .string) == nil && Date() < clipboardDeadline {
         pause(0.15)
+    }
+    guard let text = NSPasteboard.general.string(forType: .string),
+          let payload = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: String],
+          payload == ["message": "thor-local-smoke-ok"] else {
+        throw SmokeError("Copy body did not return the API fixture response")
     }
 }
 
@@ -593,33 +729,32 @@ check("Website-download") {
 
 
 check("Control Center search") {
-    func setSearch(_ text: String, replacing visibleText: String, until result: String) throws {
-        for _ in 0..<3 {
-            if let field = accessibleControl("Find a feature", role: "AXTextField")
-                ?? accessibleControl("Find a feature", role: "AXSearchField"),
-               AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue) == .success {
-                pause(0.2)
-            } else {
-                try clickText(visibleText, exact: true)
-            }
-            if text.isEmpty {
-                try key(0, .maskCommand)
-                try key(51)
-            } else {
-                try replace(text)
-            }
-            if (try? matches(result, timeout: 2)) != nil { return }
+    func setSearch(_ text: String) throws {
+        let field = try waitForControl("Find a feature")
+        guard let bounds = accessibleBounds(field) else {
+            throw SmokeError("Feature search has no accessible bounds")
         }
-        _ = try matches(result)
+        try click(CGPoint(x: bounds.midX, y: bounds.midY))
+        if text.isEmpty {
+            try key(0, .maskCommand)
+            try key(51)
+        } else {
+            try replace(text)
+        }
+        let actual: String? = attribute(field, "AXValue")
+        guard actual == text else { throw SmokeError("Feature search value was '\(actual ?? "missing")'") }
     }
 
     try toolbox("developer control center", "Developer Control Center")
-    _ = try matches("Component Tree Lens", exact: true)
-    try setSearch("performance-sla", replacing: "Search name, domain, or slug", until: "Performance SLA")
-    try clickText("Performance SLA", exact: true)
-    try setSearch("no matching fixture", replacing: "performance-sla", until: "No features match")
-    _ = try matches("Performance SLA", exact: true)
-    try setSearch("", replacing: "no matching fixture", until: "Component Tree Lens")
+    _ = try waitForControl("Component Tree Lens", prefix: true)
+    try setSearch("performance-sla")
+    try pressControl("Performance SLA", prefix: true)
+    try waitForHeading("Performance SLA")
+    try setSearch("no matching fixture")
+    try waitForAccessibleText("No features match")
+    try waitForHeading("Performance SLA")
+    try setSearch("")
+    _ = try waitForControl("Component Tree Lens", prefix: true)
 }
 
 check("AI request inspector") {
@@ -640,8 +775,8 @@ check("Ethereum call inspector") {
     try clickControl("Call request (JSON)", visibleText: "Call request (JSON)", offsetY: 35)
     try replace(fixture)
     try clickControl("Inspect call", visibleText: "Inspect call", role: "AXButton")
-    _ = try matches("Call decoded", exact: true)
-    _ = try matches("balanceOf(address)")
+    try waitForAccessibleText("Call decoded")
+    try waitForAccessibleText(#""signature": "balanceOf(address)""#)
 }
 
 try? key(12, .maskCommand)
