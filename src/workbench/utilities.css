@@ -1,0 +1,33 @@
+.utility-center { border-top: 1px solid var(--line); }
+.utility-center .feature-list { background: var(--inset); }
+#utility-list-status { margin: 10px 0; }
+#utility-choices { max-height: min(70vh, 780px); overflow: auto; padding-inline: 4px; }
+#utility-choices h2 { margin: 14px 10px 4px; color: var(--muted); font-size: 12px; }
+#utility-choices button:focus-visible { outline-offset: -2px; }
+#utility-fields { display: grid; gap: 14px; }
+#utility-fields input, #utility-fields select, #utility-rich-editor {
+  width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--inset);
+}
+#utility-fields textarea { display: block; min-height: 100px; }
+#utility-fields select option { color: var(--text); background: var(--inset); }
+#utility-file-box, #utility-rich, #utility-keyboard-box { margin-top: 16px; }
+#utility-file { max-width: 100%; }
+#utility-rich-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+#utility-rich-editor { min-height: 110px; overflow-wrap: anywhere; }
+.utility-secondary {
+  padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); color: var(--text);
+}
+.utility-secondary:not(:disabled):hover { border-color: var(--accent); }
+#utility-actions .result-head { justify-content: start; flex-wrap: wrap; gap: 8px 12px; }
+#utility-status { margin-right: auto; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+#utility-status[data-error=true] { color: var(--error); }
+#utility-result, #utility-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+#utility-result { font: 12px/1.7 ui-monospace, SFMono-Regular, Consolas, monospace; }
+#utility-result:empty { display: none; }
+#utility-image { display: block; max-width: 100%; height: auto; background: white; image-rendering: pixelated; }
+@media (max-width: 600px) {
+  body:has(.utility-center) .topline { align-items: start; gap: 8px; flex-wrap: wrap; }
+  body:has(.utility-center) .workspace-nav { gap: 0; flex-wrap: wrap; }
+  body:has(.utility-center) .workspace-nav a { padding: 5px 8px; }
+  #utility-choices { max-height: 225px; }
+}

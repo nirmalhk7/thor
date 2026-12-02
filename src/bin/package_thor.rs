@@ -49,6 +49,12 @@ fn main() -> anyhow::Result<()> {
         target.join("thor-labs"),
         app.join("Contents/MacOS/thor-labs"),
     )?;
+    let resources = app.join("Contents/Resources");
+    std::fs::create_dir_all(&resources)?;
+    std::fs::write(
+        resources.join("THIRD-PARTY-NOTICES.txt"),
+        include_bytes!("../workbench/utilities-vendor-LICENSES.txt"),
+    )?;
     println!("{}", app.display());
     Ok(())
 }

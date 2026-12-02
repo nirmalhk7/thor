@@ -29,20 +29,41 @@ func attribute<T>(_ element: AXUIElement, _ name: String) -> T? {
     return value as? T
 }
 
-func accessibleControl(_ name: String, role: String? = nil) -> AXUIElement? {
+func accessibleElement(matching predicate: (AXUIElement) -> Bool) -> AXUIElement? {
     var pending = [appElement]
     var visited = Set<CFHashCode>()
     while let element = pending.popLast(), visited.count < 3000 {
         if !visited.insert(CFHash(element)).inserted { continue }
-        let labels: [String] = ["AXTitle", "AXDescription"].compactMap { attribute(element, $0) }
-        let actualRole: String? = attribute(element, "AXRole")
-        if labels.contains(name) && (role == nil || role == actualRole) {
-            return element
-        }
+        if predicate(element) { return element }
         let children: [AXUIElement] = attribute(element, "AXChildren") ?? []
         pending.append(contentsOf: children.reversed())
     }
     return nil
+}
+
+func accessibleControl(_ name: String, role: String? = nil) -> AXUIElement? {
+    accessibleElement { element in
+        let labels: [String] = ["AXTitle", "AXDescription"].compactMap { attribute(element, $0) }
+        let actualRole: String? = attribute(element, "AXRole")
+        return labels.contains(name) && (role == nil || role == actualRole)
+    }
+}
+
+// Result text can be below the viewport or read incorrectly by screenshot OCR.
+func waitForAccessibleText(_ text: String, exact: Bool = true) throws {
+    let deadline = Date().addingTimeInterval(10)
+    repeat {
+        let found = accessibleElement { element in
+            let role: String? = attribute(element, "AXRole")
+            guard role == "AXStaticText", let value: String = attribute(element, "AXValue") else {
+                return false
+            }
+            return exact ? value == text : value.contains(text)
+        }
+        if found != nil { return }
+        pause(0.4)
+    } while Date() < deadline
+    throw SmokeError("Expected accessible text '\(text)'")
 }
 
 func waitForControl(_ name: String, role: String? = nil) throws -> AXUIElement {
@@ -315,7 +336,7 @@ check("PR-36-bookmarks-and-API") {
     try clickControl("Request URL", visibleText: "https://api.example.com/resource")
     try paste("http://127.0.0.1:64791/response.json")
     try key(36, .maskCommand)
-    _ = try matches("Request completed.")
+    try waitForAccessibleText("Request completed.")
     try clickText("Copy body", exact: true)
     let clipboardDeadline = Date().addingTimeInterval(3)
     while NSPasteboard.general.string(forType: .string)?.contains("thor-local-smoke-ok") != true {
@@ -582,6 +603,18 @@ check("Control Center search") {
     try setSearch("", replacing: "no matching fixture", until: "Component Tree Lens")
 }
 
+check("Toolbox offline utilities") {
+    try toolbox("base64 text and files", "Base64 text and files")
+    try clickControl("Text or Base64", visibleText: "Text or Base64", offsetY: 35)
+    try replace("Thor fixture")
+    try clickControl("Run", visibleText: "Run", role: "AXButton")
+    _ = try matches("VGhvciBmaXh0dXJl", exact: true)
+    try toolbox("json tools", "JSON tools")
+    _ = try matches("JSON source", exact: true)
+    try toolbox("base64 text and files", "Base64 text and files")
+    _ = try matches("VGhvciBmaXh0dXJl", exact: true)
+}
+
 check("AI request inspector") {
     try toolbox(
         "inspect an ai request", "Inspect an AI request", clickChoice: true,
@@ -601,7 +634,7 @@ check("Ethereum call inspector") {
     try replace(fixture)
     try clickControl("Inspect call", visibleText: "Inspect call", role: "AXButton")
     _ = try matches("Call decoded", exact: true)
-    _ = try matches("balanceOf(address)")
+    try waitForAccessibleText(#""signature": "balanceOf(address)""#, exact: false)
 }
 
 try? key(12, .maskCommand)
