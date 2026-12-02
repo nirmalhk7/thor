@@ -60,6 +60,21 @@ def main():
         "fixtures": {k: {"bytes": n, "sha256": h} for k, (_, n, h) in pairs.items()},
     }, indent=2) + "\n")
     driver = Path(".github/thor-smoke/drive.swift").read_text()
+    # Scope the native AX lookup to the exact Toolbox result and keep Return activation.
+    old_open = '    try toolbox("developer control center", "Developer Control Center")'
+    if driver.count(old_open) != 1:
+        raise RuntimeError("Control Center smoke entry changed")
+    open_by_accessibility = """    try key(53)
+    try key(40, [.maskCommand, .maskShift])
+    let toolboxSearch = try waitForControl("Search toolbox")
+    try paste("developer control center")
+    let query: String? = attribute(toolboxSearch, "AXValue")
+    guard query == "developer control center" else {
+        throw SmokeError("Toolbox search did not accept the Control Center query")
+    }
+    _ = try waitForControl("Developer Control Center — 144 engineer features", role: "AXButton")
+    try key(36)"""
+    driver = driver.replace(old_open, open_by_accessibility, 1)
     before_quit = "\ntry? key(12, .maskCommand)\nexit(failures == 0 ? 0 : 1)\n"
     if driver.count(before_quit) != 1 or not driver.endswith(before_quit):
         raise RuntimeError("Packaged smoke driver quit sequence changed")
