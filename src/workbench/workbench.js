@@ -51,14 +51,52 @@ function variables() {
   if (!values || Array.isArray(values) || typeof values !== "object" || Object.values(values).some(value => typeof value !== "string")) throw new Error("Run variables must be a JSON object of string values");
   return { overrides: values };
 }
+const responseBody = $("response-body");
+// Paint nearby chunks in the same context as the surrounding response text.
+const responseChunks = new IntersectionObserver(entries => {
+  for (const entry of entries) entry.target.classList.toggle("offscreen", !entry.isIntersecting);
+}, { root: responseBody, rootMargin: "550px 0px" });
+
+function renderResponseBody(body, formatted) {
+  responseChunks.disconnect();
+  if (!formatted || body.length < 32 * 1024) {
+    responseBody.textContent = body;
+    return;
+  }
+
+  const chunks = document.createDocumentFragment();
+  const lines = body.split("\n");
+  for (let start = 0; start < lines.length; start += 256) {
+    const group = lines.slice(start, start + 256);
+    const chunk = document.createElement("span");
+    chunk.className = "response-chunk";
+    const hasMore = start + group.length < lines.length;
+    chunk.textContent = group.join("\n") + (hasMore ? "\n" : "");
+    // The CSS width check allows one monospace cell per printable ASCII character.
+    if (group.every(line => line.length <= 64 && !/[^\x20-\x7e]/.test(line))) {
+      chunk.style.setProperty("--response-lines", group.length);
+      chunk.classList.toggle("offscreen", start !== 0);
+      responseChunks.observe(chunk);
+    }
+    chunks.append(chunk);
+  }
+  responseBody.replaceChildren(chunks);
+}
+
 function renderResponse(response) {
   state.response = response;
   $("response-summary").textContent = `${response.status} · ${response.total_ms.toFixed(1)} ms · ${response.body_bytes.toLocaleString()} bytes`;
   $("response-header-text").textContent = response.headers.map(header => `${header.name}: ${header.value}`).join("\n");
   $("response-headers").hidden = false;
   let body = response.body.data;
-  if (response.body.encoding === "utf8") { try { body = JSON.stringify(JSON.parse(body), null, 2); } catch {} }
-  $("response-body").textContent = body;
+  let formatted = false;
+  if (response.body.encoding === "utf8") {
+    try {
+      body = JSON.stringify(JSON.parse(body), null, 2);
+      formatted = true;
+    } catch {}
+  }
+  renderResponseBody(body, formatted);
   $("copy-response").disabled = false;
   message(response.body.encoding === "base64" ? "Binary response shown as lossless base64." : "Request completed.");
 }
@@ -68,7 +106,8 @@ function clearResponse() {
   $("response-headers").hidden = true;
   $("response-headers").open = false;
   $("response-header-text").textContent = "";
-  $("response-body").textContent = "";
+  responseChunks.disconnect();
+  responseBody.textContent = "";
   $("check-results").replaceChildren();
   $("copy-response").disabled = true;
   message("Enter a URL and send a request.");

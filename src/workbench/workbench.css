@@ -29,3 +29,12 @@ input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
 @media (max-width: 600px) {
   .api-layout aside { padding-block: 10px; }
 }
+
+#response-body:has(> .response-chunk) { container: api-response / inline-size; }
+#response-body > .response-chunk { display: block; }
+@container api-response (min-width: 65ch) {
+  .response-chunk.offscreen {
+    content-visibility: auto;
+    contain-intrinsic-block-size: calc(var(--response-lines) * 1lh);
+  }
+}
