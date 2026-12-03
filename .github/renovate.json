@@ -1,0 +1,18 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["helpers:pinGitHubActionDigests"],
+  "enabledManagers": ["cargo", "github-actions", "npm"],
+  "dependencyDashboard": {
+    "enabled": false
+  },
+  "automerge": false,
+  "packageRules": [
+    {
+      "matchManagers": ["npm"],
+      "matchFileNames": ["scripts/utility-deps/package.json"],
+      "prBodyNotes": [
+        "Before merging, run `npm ci` and `node build.mjs` from `scripts/utility-deps` and commit the regenerated workbench bundles and license notices."
+      ]
+    }
+  ]
+}
