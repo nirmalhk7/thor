@@ -176,6 +176,17 @@ class ControlCenterUiTests(unittest.TestCase):
         self.expect(buttons.nth(1)).to_have_attribute("aria-pressed", "true")
         self.assertTrue(first.evaluate("(button, original) => button === original", original_button))
 
+    def test_sidebar_selection_updates_the_deep_link_and_survives_reload(self):
+        self.page.goto(self.url + "#first")
+        self.expect(self.page.get_by_role("heading", name="First tool")).to_be_visible()
+        history_length = self.page.evaluate("history.length")
+        self.pick("Second tool").click()
+        self.expect(self.page.get_by_role("heading", name="Second tool")).to_be_visible()
+        self.expect(self.page).to_have_url(self.url + "#second", timeout=1000)
+        self.assertEqual(self.page.evaluate("history.length"), history_length)
+        self.page.reload()
+        self.expect(self.pick("Second tool")).to_have_attribute("aria-pressed", "true")
+
     def test_inflight_result_stays_with_its_original_selection(self):
         result = self.page.locator("#feature-result")
         status = self.page.locator("#feature-status")

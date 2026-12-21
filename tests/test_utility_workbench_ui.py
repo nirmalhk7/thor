@@ -265,6 +265,75 @@ class UtilityWorkbenchUiTests(unittest.TestCase):
         run.click()
         self.expect(status).to_have_text("Complete")
 
+    def test_compose_preserves_the_entrypoint_as_one_executable(self):
+        self.select("compose")
+        self.page.get_by_label("Docker run command").fill(
+            'docker run --entrypoint "/opt/my app/run" alpine --verbose'
+        )
+        self.page.get_by_role("button", name="Run", exact=True).click()
+        self.expect(self.page.locator("#utility-status")).to_have_text("Complete")
+        service = self.page.locator("#utility-result").evaluate(
+            "(node) => thorUtilityFormats.parseDocument(node.textContent).toJS().services.app"
+        )
+        self.assertEqual(service["entrypoint"], ["/opt/my app/run"])
+        self.assertEqual(service["command"], ["--verbose"])
+
+    def test_compose_preserves_an_explicitly_cleared_entrypoint(self):
+        self.select("compose")
+        command = self.page.get_by_label("Docker run command")
+        run = self.page.get_by_role("button", name="Run", exact=True)
+        status = self.page.locator("#utility-status")
+        output = self.page.locator("#utility-result")
+        for option in ('--entrypoint=""', '--entrypoint ""'):
+            with self.subTest(option=option):
+                command.fill(f"docker run {option} alpine echo hello")
+                run.click()
+                self.expect(status).to_have_text("Complete", timeout=1000)
+                service = output.evaluate("(node) => thorUtilityFormats.parseDocument(node.textContent).toJS().services.app")
+                self.assertEqual(service["entrypoint"], [])
+                self.assertEqual(service["command"], ["echo", "hello"])
+
+    def test_xml_formatter_and_tree_conversion_agree_on_valid_names(self):
+        self.select("xml")
+        source = self.page.get_by_label("XML source or JSON tree")
+        mode = self.page.get_by_label("Operation")
+        run = self.page.get_by_role("button", name="Run", exact=True)
+        result = self.page.locator("#utility-result")
+        xml = '<、root ℘="yes"><🚀/></、root>'
+        source.fill(xml)
+        run.click()
+        self.expect(result).to_have_text('<、root ℘="yes">\n  <🚀/>\n</、root>', timeout=1000)
+
+        mode.select_option("XML to JSON")
+        run.click()
+        self.expect(self.page.locator("#utility-status")).to_have_text("Complete")
+        tree = result.text_content()
+        mode.select_option("JSON tree to XML")
+        source.fill(tree)
+        run.click()
+        self.expect(result).to_have_text(xml, timeout=1000)
+
+    def test_binary_decodes_a_large_result_from_its_own_encoder(self):
+        self.select("binary")
+        field = self.page.get_by_label("Text or binary bytes")
+        mode = self.page.get_by_label("Operation")
+        run = self.page.get_by_role("button", name="Run", exact=True)
+        result = self.page.locator("#utility-result")
+        status = self.page.locator("#utility-status")
+        sample = "café" * 7000
+        field.fill(sample)
+        run.click()
+        self.expect(status).to_have_text("Complete")
+        encoded = result.text_content()
+        self.assertGreater(len(encoded), 256 * 1024)
+        self.page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        mode.select_option("Decode")
+        self.paste(field, encoded)
+        self.assertEqual(len(field.input_value()), len(encoded))
+        run.click()
+        self.expect(status).to_have_text("Complete", timeout=1000)
+        self.assertEqual(result.text_content(), sample)
+
     def test_encoding_network_and_crypto_vectors(self):
         sample = "Order ✓ — 東京 🚀"
         for tool in ("base64", "binary", "unicode", "entities", "url-encoding"):

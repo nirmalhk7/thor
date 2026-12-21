@@ -64,7 +64,9 @@ function parseCollection(collection) {
         else if(body&&body.mode&&body.mode!=="none") throw new Error(`Unsupported request body mode: ${body.mode}`);
         const checkBody=(value)=>{if(Array.isArray(value))return value.some(checkBody);if(value&&typeof value==="object")return Object.entries(value).some(([key,item])=>containsLiteralSecret(key,String(item??""))||checkBody(item));return false;};
         if(checkBody(normalizedBody)) throw new Error("Replace literal credentials with {{variable}} references before importing.");
-        const title=[...prefix,item.name||"Request"].filter(Boolean).join(" / ");
+        const title = [...prefix, item.name || "Request"].filter(Boolean).join(" / ")
+          .replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+        if (!title) throw new Error(`Request ${requests.length + 1} needs a non-empty name.`);
         requests.push({title,request:{method:String(request.method||"GET").toUpperCase(),url,headers,query,body:normalizedBody,auth:{type:"none"}}});
         if(requests.length>1000) throw new Error("Collection contains more than 1,000 requests.");
       } else if(Array.isArray(item?.item)) visit(item.item,[...prefix,item.name||"Folder"],depth+1);
@@ -137,21 +139,32 @@ function equalJson(actual, expected) {
   }
   return actual === expected;
 }
-function evaluateResponseChecks(response, source) {
-  const spec = typeof source === "string" ? JSON.parse(source) : source;
+function parseResponseChecks(source) {
+  let spec = source;
+  if (typeof source === "string") {
+    try { spec = JSON.parse(source); }
+    catch { throw new Error("Enter valid JSON in Response checks."); }
+  }
   if (!isObject(spec) || Object.keys(spec).some(key => !["status", "headers", "json"].includes(key))) {
     throw new Error("Checks may contain only status, headers, and json.");
   }
+  if (spec.status !== undefined && !Number.isInteger(spec.status)) {
+    throw new Error("Expected status must be an integer.");
+  }
+  if (spec.headers !== undefined &&
+      (!isObject(spec.headers) || Object.values(spec.headers).some(value => typeof value !== "string"))) {
+    throw new Error("Expected headers must be a JSON object of strings.");
+  }
+  return spec;
+}
 
+function evaluateResponseChecks(response, source) {
+  const spec = parseResponseChecks(source);
   const checks = [];
   if (spec.status !== undefined) {
-    if (!Number.isInteger(spec.status)) throw new Error("Expected status must be an integer.");
     checks.push({ name: `HTTP status is ${spec.status}`, passed: response.status === spec.status });
   }
   if (spec.headers !== undefined) {
-    if (!isObject(spec.headers) || Object.values(spec.headers).some(value => typeof value !== "string")) {
-      throw new Error("Expected headers must be a JSON object of strings.");
-    }
     for (const [name, value] of Object.entries(spec.headers)) {
       const actual = (response.headers || []).find(header => header.name.toLowerCase() === name.toLowerCase())?.value;
       checks.push({ name: `Header ${name} matches`, passed: actual === value });
@@ -186,6 +199,6 @@ function parseEnvironment(environment){
 function exportEnvironment(name,values){
  return {id:"thor-local-environment",name:String(name||"Thor environment").slice(0,120),values:Object.entries(values).map(([key,value])=>({key,value:SECRET_NAME.test(key)?"":String(value),enabled:true,type:SECRET_NAME.test(key)?"secret":"default"})),_postman_variable_scope:"environment",_postman_exported_using:"Thor"};
 }
-const api={parseCollection,exportCollection,parseEnvironment,exportEnvironment,evaluateResponseChecks,POSTMAN_SCHEMA};
+const api={parseCollection,exportCollection,parseEnvironment,exportEnvironment,parseResponseChecks,evaluateResponseChecks,POSTMAN_SCHEMA};
 if(typeof module!=="undefined") module.exports=api;
 if(typeof window!=="undefined") window.ThorCollections=api;
