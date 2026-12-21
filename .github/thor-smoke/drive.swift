@@ -606,7 +606,7 @@ check("Control Center search") {
         throw SmokeError("The Control Center address did not reflect the selected feature")
     }
     try key(15, .maskCommand)
-    _ = try matches("Component Tree Lens", exact: true)
+    _ = try matches("144 of 144 registered features", exact: true)
     try waitForAccessibleText("Performance · performance-sla")
 }
 
