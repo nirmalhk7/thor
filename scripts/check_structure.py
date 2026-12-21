@@ -14,6 +14,18 @@ STRING_OR_CHARACTER = re.compile(
 )
 
 
+def block_comment_end(source, index):
+    """Find the end of a Rust block comment, accounting for nested comments."""
+    depth = 1
+    while depth:
+        token = BLOCK_DELIMITER.search(source, index)
+        if token is None:
+            return len(source)
+        depth += 1 if token[0] == "/*" else -1
+        index = token.end()
+    return index
+
+
 def rust_code(source):
     """Mask comments and literals before checking top-level module declarations."""
     code = []
@@ -24,15 +36,7 @@ def rust_code(source):
             end = source.find("\n", index)
             index = len(source) if end < 0 else end
         elif source.startswith("/*", index):
-            index += 2
-            depth = 1
-            while depth and index < len(source):
-                token = BLOCK_DELIMITER.search(source, index)
-                if token is None:
-                    index = len(source)
-                    break
-                depth += 1 if token[0] == "/*" else -1
-                index = token.end()
+            index = block_comment_end(source, index + 2)
         elif raw := RAW_STRING_START.match(source, index):
             closing = '"' + raw[1]
             end = source.find(closing, raw.end())
@@ -47,42 +51,47 @@ def rust_code(source):
     return "".join(code)
 
 
+def parent_declares(module_path, source_root, sources):
+    owner = module_path.parent
+    entries = ("lib.rs", "main.rs") if owner == source_root else ("mod.rs", "main.rs")
+    declaration = re.compile(
+        rf"^(?:pub(?:\([^)]*\))?\s+)?mod\s+{re.escape(module_path.name)}\s*;", re.MULTILINE
+    )
+    parents = [owner / entry for entry in entries]
+    for source in parents:
+        if source not in sources:
+            sources[source] = rust_code(source.read_text()) if source.is_file() else ""
+    return any(declaration.search(sources[source]) for source in parents)
+
+
+def check_source(root, source_root, path, sources, problems):
+    relative = path.relative_to(root).as_posix()
+    if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", path.stem):
+        problems.append(f"{relative}: use a snake_case Rust filename")
+    directory = path.with_suffix("")
+    if path.stem != "mod" and directory.is_dir():
+        destination = (directory / "mod.rs").relative_to(root).as_posix()
+        problems.append(f"{relative}: move module entry to {destination}")
+    if path.parent == source_root and path.name in {"lib.rs", "main.rs"}:
+        return
+    if path.parent == source_root / "bin":
+        if path.stem.startswith("test_"):
+            problems.append(f"{relative}: place diagnostic programs in examples/")
+        return
+    if path.name == "main.rs" and path.parent.parent == source_root / "bin":
+        return
+    module = path.parent if path.name == "mod.rs" else directory
+    if not parent_declares(module, source_root, sources):
+        problems.append(f"{relative}: no parent declares mod {module.name}")
+
+
 def violations(root):
     problems = []
     sources = {}
     source_roots = [root / "src", *sorted((root / "crates").glob("*/src"))]
     for source_root in source_roots:
         for path in sorted(source_root.rglob("*.rs")):
-            relative = path.relative_to(root).as_posix()
-            if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", path.stem):
-                problems.append(f"{relative}: use a snake_case Rust filename")
-            directory = path.with_suffix("")
-            if path.stem != "mod" and directory.is_dir():
-                destination = (directory / "mod.rs").relative_to(root).as_posix()
-                problems.append(f"{relative}: move module entry to {destination}")
-            if path.parent == source_root and path.name in {"lib.rs", "main.rs"}:
-                continue
-            if path.parent == source_root / "bin":
-                if path.stem.startswith("test_"):
-                    problems.append(f"{relative}: place diagnostic programs in examples/")
-                continue
-            if path.name == "main.rs" and path.parent.parent == source_root / "bin":
-                continue
-            module = path.parent.name if path.name == "mod.rs" else path.stem
-            owner = path.parent.parent if path.name == "mod.rs" else path.parent
-            entries = ("lib.rs", "main.rs") if owner == source_root else ("mod.rs", "main.rs")
-            declaration = re.compile(
-                rf"^(?:pub(?:\([^)]*\))?\s+)?mod\s+{re.escape(module)}\s*;", re.MULTILINE
-            )
-            for entry in entries:
-                source = owner / entry
-                if source.is_file() and source not in sources:
-                    sources[source] = rust_code(source.read_text())
-            if not any(
-                declaration.search(sources[owner / entry])
-                for entry in entries if (owner / entry).is_file()
-            ):
-                problems.append(f"{relative}: no parent declares mod {module}")
+            check_source(root, source_root, path, sources, problems)
     for path in sorted(root.glob("*.rs")):
         if path.name != "build.rs":
             problems.append(
