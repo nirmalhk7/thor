@@ -1,5 +1,7 @@
 """Check Thor's source placement conventions without building CEF."""
 
+from __future__ import annotations
+
 from pathlib import Path
 import re
 import sys
@@ -14,7 +16,7 @@ STRING_OR_CHARACTER = re.compile(
 )
 
 
-def block_comment_end(source, index):
+def block_comment_end(source: str, index: int) -> int:
     """Find the end of a Rust block comment, accounting for nested comments."""
     depth = 1
     while depth:
@@ -26,7 +28,7 @@ def block_comment_end(source, index):
     return index
 
 
-def rust_code(source):
+def rust_code(source: str) -> str:
     """Mask comments and literals before checking top-level module declarations."""
     code = []
     index = 0
@@ -51,7 +53,7 @@ def rust_code(source):
     return "".join(code)
 
 
-def parent_declares(module_path, source_root, sources):
+def parent_declares(module_path: Path, source_root: Path, sources: dict[Path, str]) -> bool:
     owner = module_path.parent
     entries = ("lib.rs", "main.rs") if owner == source_root else ("mod.rs", "main.rs")
     declaration = re.compile(
@@ -64,7 +66,9 @@ def parent_declares(module_path, source_root, sources):
     return any(declaration.search(sources[source]) for source in parents)
 
 
-def check_source(root, source_root, path, sources, problems):
+def check_source(
+    root: Path, source_root: Path, path: Path, sources: dict[Path, str], problems: list[str]
+) -> None:
     relative = path.relative_to(root).as_posix()
     if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", path.stem):
         problems.append(f"{relative}: use a snake_case Rust filename")
@@ -85,9 +89,9 @@ def check_source(root, source_root, path, sources, problems):
         problems.append(f"{relative}: no parent declares mod {module.name}")
 
 
-def violations(root):
-    problems = []
-    sources = {}
+def violations(root: Path) -> list[str]:
+    problems: list[str] = []
+    sources: dict[Path, str] = {}
     source_roots = [root / "src", *sorted((root / "crates").glob("*/src"))]
     for source_root in source_roots:
         for path in sorted(source_root.rglob("*.rs")):
