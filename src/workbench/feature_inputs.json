@@ -170,7 +170,7 @@
   "contract-validation": {
     "fields": [
       {"name": "value", "type": "any JSON", "requirement": "Required", "description": "Captured value to validate."},
-      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Expected type, properties, and required fields."}
+      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Supports type, required, properties, and items. Unsupported constraints are reported."}
     ],
     "example": {"value": {"ok": true}, "schema": {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}}
   },
@@ -912,7 +912,7 @@
   "json-schema-guard": {
     "fields": [
       {"name": "value", "type": "any JSON", "requirement": "Required", "description": "Captured output to validate."},
-      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Expected output schema."}
+      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Supports type, required, properties, items, and additionalProperties. Unsupported constraints are reported."}
     ],
     "example": {"value": {"title": "Catalog"}, "schema": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string"}}}}
   },

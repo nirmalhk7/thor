@@ -594,7 +594,7 @@ Local example
 `contract-validation`
 
 - `value` (any JSON, required). Captured value to validate.
-- `schema` (JSON Schema object, required). Expected type, properties, and required fields.
+- `schema` (JSON Schema object, required). Supports type, required, properties, and items. Unsupported constraints are reported.
 
 Local example
 
@@ -3072,7 +3072,7 @@ Local example
 `json-schema-guard`
 
 - `value` (any JSON, required). Captured output to validate.
-- `schema` (JSON Schema object, required). Expected output schema.
+- `schema` (JSON Schema object, required). Supports type, required, properties, items, and additionalProperties. Unsupported constraints are reported.
 
 Local example
 
