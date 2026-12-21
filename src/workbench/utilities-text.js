@@ -101,9 +101,15 @@
   }).join(" ")).join(" / "));
 
   add("statistics", [input("Two words.\nCafé ✓ 🚀")], ({ input }) => {
-    const graphemes = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(input)].length;
-    const wordCount = [...new Intl.Segmenter(undefined, { granularity: "word" }).segment(input)].filter(s => s.isWordLike).length;
-    return `Unicode code points: ${Array.from(input).length}\nGraphemes: ${graphemes}\nWords: ${wordCount}\nLines: ${input ? input.split(/\r\n|\r|\n/).length : 0}\nUTF-8 bytes: ${utf8.encode(input).length}`;
+    let codePoints = 0;
+    for (const _ of input) codePoints++;
+    let graphemes = 0;
+    for (const _ of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(input)) graphemes++;
+    let wordCount = 0;
+    for (const { isWordLike } of new Intl.Segmenter(undefined, { granularity: "word" }).segment(input)) {
+      if (isWordLike) wordCount++;
+    }
+    return `Unicode code points: ${codePoints}\nGraphemes: ${graphemes}\nWords: ${wordCount}\nLines: ${input ? input.split(/\r\n|\r|\n/).length : 0}\nUTF-8 bytes: ${utf8.encode(input).length}`;
   });
 
   add("mask", [input("example-account-id"), field("start", "Visible characters at start", "3"),
@@ -132,8 +138,14 @@
 
   add("emoji", [field("query", "Search by name or emoji", "rocket")], ({ query }) => {
     const search = query.trim().toLowerCase();
-    return emoji.filter(({ label, unicode }) => label.toLowerCase().includes(search) || unicode === search)
-      .slice(0, 100).map(({ label, unicode }) => `${unicode}\t${label}`).join("\n") || "No matching emoji.";
+    const matches = [];
+    for (const { label, unicode } of emoji) {
+      if (label.toLowerCase().includes(search) || unicode === search) {
+        matches.push(`${unicode}\t${label}`);
+        if (matches.length === 100) break;
+      }
+    }
+    return matches.join("\n") || "No matching emoji.";
   });
 
   // Five rows of five pixels, stored as five-bit masks.
