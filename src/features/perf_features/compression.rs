@@ -18,7 +18,9 @@ impl PerfEngine {
         for entry in entries {
             compression_flags(entry, max_inflation_ratio, &mut weak_encoding);
         }
-        let passed = inflation_ratio <= max_inflation_ratio && weak_encoding.is_empty();
+        let passed = total_transfer_bytes > 0
+            && inflation_ratio <= max_inflation_ratio
+            && weak_encoding.is_empty();
         CompressionBudgetReport {
             entries: entries.len(),
             total_transfer_bytes,

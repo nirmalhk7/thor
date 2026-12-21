@@ -645,7 +645,7 @@ This workflow requires a live target or captured request and can send requests a
 
 Running a chain sends HTTP requests. This catalog supplies no offline fixture for it.
 
-- `steps` (array of objects, required). Each step has name and request. A request includes method, URL, and optional headers and body. Optional captures map names to response fields.
+- `steps` (non-empty array of objects, required). Each step has name and request. A request includes method, URL, and optional headers and body. Optional captures map names to JSON response paths. The chain stops if a requested capture fails.
 
 ### gRPC / GraphQL Inspector
 
@@ -2090,7 +2090,7 @@ Local example
 
 `compression-budget`
 
-- `entries` (array of objects, required). Recorded url, transfer_bytes, decoded_bytes, and optional content_encoding and content_type.
+- `entries` (array of objects, required). Recorded url, transfer_bytes, decoded_bytes, and optional content_encoding and content_type. At least one entry must have transferred bytes.
 - `max_inflation_ratio` (number, optional). Maximum decoded-to-transfer ratio. Defaults to 4.
 
 Local example
@@ -2114,7 +2114,7 @@ Local example
 
 `media-weight-gate`
 
-- `resources` (array of objects, required). Captured url, bytes, media_type (image, video, or other), and optional contributes_to_lcp and lcp_ms.
+- `resources` (non-empty array of objects, required). Captured url, bytes, media_type (image, video, or other), and optional contributes_to_lcp and lcp_ms.
 - `max_image_bytes` (non-negative integer, optional). Maximum aggregate image bytes. Defaults to 1500000.
 - `max_video_bytes` (non-negative integer, optional). Maximum aggregate video bytes. Defaults to 5000000.
 - `max_lcp_media_bytes` (non-negative integer, optional). Maximum bytes for the LCP media. Defaults to 500000.
@@ -2225,8 +2225,8 @@ Local example
 - `baseline` (array of bytes, required). Baseline pixel bytes.
 - `candidate` (array of bytes, required). Candidate pixel bytes in matching order.
 - `threshold` (number, optional). Maximum changed fraction. Default 0.01.
-- `mask_regions` (array of objects, optional). Mask rectangles with x, y, width, height, and optional selector.
-- `width` (non-negative integer, used for masks). Image width in pixels.
+- `mask_regions` (array of objects, optional). Mask rectangles with x, y, width, height, and optional selector. Masks are clipped to the image bounds.
+- `width` (positive integer, required with masks). Image width in pixels.
 
 Local example
 
@@ -2298,7 +2298,7 @@ Local example
 `real-vitals-gates`
 
 - `vitals` (browser metrics object, required). Measured lcp_ms, inp_ms, fid_ms, cls, fcp_ms, ttfb_ms, tbt_ms, dom_content_loaded_ms, and dom_interactive_ms. Optional synthetic flag.
-- `budgets` (object, required). Numeric thresholds such as max_lcp_ms, max_inp_ms, and max_cls.
+- `budgets` (object, required). Set at least one numeric threshold: max_lcp_ms, max_inp_ms, max_cls, max_tbt_ms, or max_ttfb_ms.
 
 Local example
 
@@ -2449,7 +2449,7 @@ Local example
 
 `determinism-harness`
 
-- `outputs` (array of strings, required for comparison). Recorded outputs from repeated runs.
+- `outputs` (array of strings, required for comparison). Recorded outputs from at least two runs.
 - `op` (string, optional). Use controls to generate deterministic clock and random-number setup.
 - `seed` (non-negative integer, optional for controls). Random seed. Defaults to 42.
 - `epoch_ms` (non-negative integer, optional for controls). Clock epoch in milliseconds. Defaults to 0.
@@ -3027,7 +3027,7 @@ Local example
 
 `deterministic-replay`
 
-- `outputs` (array of strings, required). Previously captured model outputs.
+- `outputs` (array of strings, required). Captured model outputs from at least two runs.
 - `temperature` (number, optional). Sampling temperature used for the runs. Defaults to 0.
 
 Local example
