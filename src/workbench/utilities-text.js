@@ -1,7 +1,19 @@
+function searchEmoji(query, emoji) {
+  const search = query.trim().toLowerCase();
+  const matches = [];
+  for (const { label, unicode } of emoji) {
+    if (label.toLowerCase().includes(search) || unicode === search) {
+      matches.push(`${unicode}\t${label}`);
+      if (matches.length === 100) break;
+    }
+  }
+  return matches.join("\n") || "No matching emoji.";
+}
+
 (function textTools() {
   "use strict";
   const { add, area, choice, field, assert, integer, json, utf8, utf8Text,
-    base64, unbase64, inputLimit, outputLimit } = thorUtilityCore;
+    base64, unbase64, inputLimit, outputLimit, textStatistics } = thorUtilityCore;
   const { RE2JS, createTwoFilesPatch, he } = thorUtilityText;
   const { emoji } = thorUtilityEmoji;
   const input = (example, label = "Input text") => area("input", label, example);
@@ -102,17 +114,7 @@
     return /^[A-Z]$/.test(upper) ? nato[upper.charCodeAt(0) - 65] : ch;
   }).join(" ")).join(" / "));
 
-  add("statistics", [input("Two words.\nCafé ✓ 🚀")], ({ input }) => {
-    let codePoints = 0;
-    for (const _ of input) codePoints++;
-    let graphemes = 0;
-    for (const _ of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(input)) graphemes++;
-    let wordCount = 0;
-    for (const { isWordLike } of new Intl.Segmenter(undefined, { granularity: "word" }).segment(input)) {
-      if (isWordLike) wordCount++;
-    }
-    return `Unicode code points: ${codePoints}\nGraphemes: ${graphemes}\nWords: ${wordCount}\nLines: ${input ? input.split(/\r\n|\r|\n/).length : 0}\nUTF-8 bytes: ${utf8.encode(input).length}`;
-  });
+  add("statistics", [input("Two words.\nCafé ✓ 🚀")], ({ input }) => textStatistics(input, utf8));
 
   add("mask", [input("example-account-id"), field("start", "Visible characters at start", "3"),
     field("end", "Visible characters at end", "2")], ({ input, start, end }) => {
@@ -138,17 +140,7 @@
     { length: integer(count, 1, 30) }, (_, i) => placeholder[i % placeholder.length],
   ).join("\n\n"));
 
-  add("emoji", [field("query", "Search by name or emoji", "rocket")], ({ query }) => {
-    const search = query.trim().toLowerCase();
-    const matches = [];
-    for (const { label, unicode } of emoji) {
-      if (label.toLowerCase().includes(search) || unicode === search) {
-        matches.push(`${unicode}\t${label}`);
-        if (matches.length === 100) break;
-      }
-    }
-    return matches.join("\n") || "No matching emoji.";
-  });
+  add("emoji", [field("query", "Search by name or emoji", "rocket")], ({ query }) => searchEmoji(query, emoji));
 
   // Five rows of five pixels, stored as five-bit masks.
   const glyphs = {
