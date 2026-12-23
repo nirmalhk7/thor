@@ -268,6 +268,8 @@ pub struct ChainStepResult {
     pub status: u16,
     pub latency_ms: f64,
     pub captured: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub capture_errors: BTreeMap<String, String>,
 }
 
 /// End-to-end request-chain execution result.

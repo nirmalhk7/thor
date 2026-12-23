@@ -138,7 +138,11 @@ pub(in crate::features) fn determinism_harness(
             opt(p, "epoch_ms").unwrap_or(0),
         ))
     } else {
-        ok(f.qa().determinism(&reqv(p, "outputs")?))
+        let outputs = reqv::<String>(p, "outputs")?;
+        if outputs.len() < 2 {
+            return Err("Insufficient evidence: supply outputs from at least two runs.".into());
+        }
+        ok(f.qa().determinism(&outputs))
     }
 }
 
