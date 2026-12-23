@@ -52,7 +52,7 @@ impl PerfEngine {
             total_video_bytes,
             lcp_media_bytes,
             lcp_url,
-            passed: over_budget.is_empty(),
+            passed: !resources.is_empty() && over_budget.is_empty(),
             over_budget,
         }
     }

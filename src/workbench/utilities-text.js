@@ -40,8 +40,10 @@
   add("binary", [encode, input("Hello ✓", "Text or binary bytes")], ({ input, mode }) => {
     if (mode === "Encode") return Array.from(utf8.encode(input), b => b.toString(2).padStart(8, "0")).join(" ");
     const bits = input.replace(/\s/g, "");
-    assert(/^(?:[01]{8})*$/.test(bits), "Binary input must contain complete 8-bit bytes.");
+    assert(bits.length % 8 === 0 && /^[01]*$/.test(bits), "Binary input must contain complete 8-bit bytes.");
     return utf8Text.decode(Uint8Array.from(bits.match(/.{8}/g) ?? [], byte => parseInt(byte, 2)));
+  }, {
+    inputLimit: (name, mode) => name === "input" ? (mode === "Decode" ? outputLimit : inputLimit) : undefined,
   });
   add("unicode", [encode, input("Café ✓ 🚀", "Text or Unicode code points")], ({ input, mode }) => {
     if (mode === "Encode") {

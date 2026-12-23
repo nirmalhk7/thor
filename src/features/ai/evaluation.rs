@@ -37,13 +37,14 @@ impl AiEngine {
         for o in outputs {
             distinct.insert(o.clone());
         }
-        let deterministic = distinct.len() <= 1;
+        let deterministic = outputs.len() >= 2 && distinct.len() == 1;
         let expected_deterministic = temperature <= f64::EPSILON;
-        let verdict = match (deterministic, expected_deterministic) {
-            (true, true) => "OK: deterministic as expected",
-            (false, true) => "VIOLATION: temperature=0 but outputs diverged",
-            (true, false) => "STABLE: deterministic despite temperature>0",
-            (false, false) => "OK: variation expected at temperature>0",
+        let verdict = match (outputs.len() >= 2, deterministic, expected_deterministic) {
+            (false, _, _) => "INSUFFICIENT: supply outputs from at least two runs",
+            (true, true, true) => "OK: deterministic as expected",
+            (true, false, true) => "VIOLATION: temperature=0 but outputs diverged",
+            (true, true, false) => "STABLE: deterministic despite temperature>0",
+            (true, false, false) => "OK: variation expected at temperature>0",
         };
         ReplayReport {
             runs: outputs.len(),

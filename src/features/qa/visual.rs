@@ -2,7 +2,7 @@ use super::{dhash, MaskRegion, QaEngine, VisualDiff};
 
 impl QaEngine {
     // 3. Visual Regression --------------------------------------------------
-    /// Compare two equal-length pixel buffers (grayscale bytes) plus their dHash
+    /// Compare two pixel buffers (grayscale bytes) plus their dHash
     /// perceptual fingerprints. Returns pixel diff ratio, Hamming distance and a
     /// pass/fail against `threshold` (max allowed pixel diff ratio).
     pub fn visual_regression(
@@ -11,21 +11,7 @@ impl QaEngine {
         candidate: &[u8],
         threshold: f64,
     ) -> VisualDiff {
-        let len = baseline.len().min(candidate.len()).max(1);
-        let diff_pixels = baseline
-            .iter()
-            .zip(candidate.iter())
-            .filter(|(a, b)| a.abs_diff(**b) > 8)
-            .count();
-        let size_penalty = baseline.len().abs_diff(candidate.len());
-        let pixel_diff_ratio = (diff_pixels + size_penalty) as f64 / len as f64;
-        let perceptual_distance = (dhash(baseline) ^ dhash(candidate)).count_ones();
-        VisualDiff {
-            pixel_diff_ratio,
-            perceptual_distance,
-            passed: pixel_diff_ratio <= threshold,
-            masked_pixels: 0,
-        }
+        compare_pixels(baseline, candidate, threshold, &[])
     }
 
     /// Visual regression with masked regions: pixels covered by any
@@ -46,32 +32,40 @@ impl QaEngine {
         }
         let mut masked: Vec<bool> = vec![false; baseline.len().min(candidate.len())];
         for region in mask_regions {
-            for row in region.y..region.y.saturating_add(region.height) {
-                let row_start = row * width;
-                for col in region.x..region.x.saturating_add(region.width) {
-                    let idx = row_start + col;
-                    if idx < masked.len() {
-                        masked[idx] = true;
-                    }
+            let end = region.x.saturating_add(region.width);
+            for row in masked.chunks_mut(width).skip(region.y).take(region.height) {
+                if let Some(pixels) = row.get_mut(region.x..end.min(row.len())) {
+                    pixels.fill(true);
                 }
             }
         }
-        let masked_pixels = masked.iter().filter(|m| **m).count();
-        let compared = masked.len().saturating_sub(masked_pixels).max(1);
-        let diff_pixels = baseline
-            .iter()
-            .zip(candidate.iter())
-            .enumerate()
-            .filter(|(i, (a, b))| !masked[*i] && a.abs_diff(**b) > 8)
-            .count();
-        let size_penalty = baseline.len().abs_diff(candidate.len());
-        let pixel_diff_ratio = (diff_pixels + size_penalty) as f64 / compared as f64;
-        let perceptual_distance = (dhash(baseline) ^ dhash(candidate)).count_ones();
-        VisualDiff {
-            pixel_diff_ratio,
-            perceptual_distance,
-            passed: pixel_diff_ratio <= threshold,
-            masked_pixels,
-        }
+        compare_pixels(baseline, candidate, threshold, &masked)
+    }
+}
+
+fn compare_pixels(
+    baseline: &[u8],
+    candidate: &[u8],
+    threshold: f64,
+    masked: &[bool],
+) -> VisualDiff {
+    let masked_pixels = masked.iter().filter(|excluded| **excluded).count();
+    let compared_pixels = baseline.len().min(candidate.len()) - masked_pixels;
+    let diff_pixels = baseline
+        .iter()
+        .zip(candidate)
+        .enumerate()
+        .filter(|(i, (a, b))| !masked.get(*i).copied().unwrap_or(false) && a.abs_diff(**b) > 8)
+        .count();
+    let size_penalty = baseline.len().abs_diff(candidate.len());
+    let denominator = compared_pixels + size_penalty;
+    let pixel_diff_ratio = (diff_pixels + size_penalty) as f64 / denominator.max(1) as f64;
+    let perceptual_distance = (dhash(baseline) ^ dhash(candidate)).count_ones();
+    VisualDiff {
+        pixel_diff_ratio,
+        perceptual_distance,
+        passed: compared_pixels > 0 && pixel_diff_ratio <= threshold,
+        compared_pixels,
+        masked_pixels,
     }
 }

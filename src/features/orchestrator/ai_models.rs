@@ -33,6 +33,10 @@ pub(in crate::features) fn deterministic_replay(
     f: &FeatureEngine,
     p: &Value,
 ) -> Result<Value, String> {
+    let outputs = reqv::<String>(p, "outputs")?;
+    if outputs.len() < 2 {
+        return Err("Insufficient evidence: supply outputs from at least two runs.".into());
+    }
     ok(f.ai()
-        .deterministic_replay(&reqv(p, "outputs")?, opt(p, "temperature").unwrap_or(0.0)))
+        .deterministic_replay(&outputs, opt(p, "temperature").unwrap_or(0.0)))
 }

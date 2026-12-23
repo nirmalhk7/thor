@@ -12,36 +12,39 @@ impl QaEngine {
     ) -> ContractResult {
         let mut failures = Vec::new();
         let mut verified = 0;
+        let backend = crate::features::backend::BackendEngine::new();
         for expected in interactions {
-            let matched = actuals.iter().find(|a| {
-                a.method.eq_ignore_ascii_case(&expected.method) && a.path == expected.path
-            });
-            match matched {
-                None => failures.push(format!(
+            let mut matched = actuals
+                .iter()
+                .filter(|a| {
+                    a.method.eq_ignore_ascii_case(&expected.method) && a.path == expected.path
+                })
+                .peekable();
+            if matched.peek().is_none() {
+                failures.push(format!(
                     "no actual interaction for {} {}",
                     expected.method, expected.path
-                )),
-                Some(actual) => {
-                    verified += 1;
-                    if actual.status != expected.expected_status {
+                ));
+                continue;
+            }
+            verified += 1;
+            for actual in matched {
+                if actual.status != expected.expected_status {
+                    failures.push(format!(
+                        "{} {}: status {} != expected {}",
+                        expected.method, expected.path, actual.status, expected.expected_status
+                    ));
+                }
+                if let Some(schema) = &expected.response_schema {
+                    let Some(body) = &actual.body else {
                         failures.push(format!(
-                            "{} {}: status {} != expected {}",
-                            expected.method, expected.path, actual.status, expected.expected_status
+                            "{} {}: observed response body is missing; expected JSON to validate",
+                            expected.method, expected.path
                         ));
-                    }
-                    if let Some(schema) = &expected.response_schema {
-                        let Some(body) = &actual.body else {
-                            failures.push(format!(
-                                "{} {}: observed response body is missing; expected JSON to validate",
-                                expected.method, expected.path
-                            ));
-                            continue;
-                        };
-                        let errs = crate::features::backend::BackendEngine::new()
-                            .validate_contract(body, schema);
-                        for e in errs {
-                            failures.push(format!("{} {}: {}", expected.method, expected.path, e));
-                        }
+                        continue;
+                    };
+                    for error in backend.validate_contract(body, schema) {
+                        failures.push(format!("{} {}: {}", expected.method, expected.path, error));
                     }
                 }
             }
@@ -61,37 +64,51 @@ impl QaEngine {
         live: &[ActualInteraction],
     ) -> ContractDriftReport {
         let mut changes = Vec::new();
+        let backend = crate::features::backend::BackendEngine::new();
         for expected in baseline {
-            let matched = live.iter().find(|a| {
-                a.method.eq_ignore_ascii_case(&expected.method) && a.path == expected.path
-            });
-            match matched {
-                None => changes.push(ContractDriftChange {
-                    path: format!("{} {}", expected.method, expected.path),
+            let mut matched = live
+                .iter()
+                .filter(|a| {
+                    a.method.eq_ignore_ascii_case(&expected.method) && a.path == expected.path
+                })
+                .peekable();
+            let path = format!("{} {}", expected.method, expected.path);
+            if matched.peek().is_none() {
+                changes.push(ContractDriftChange {
+                    path,
                     kind: "removed".into(),
                     detail: "baseline interaction missing from live traffic".into(),
                     breaking: true,
-                }),
-                Some(actual) => {
-                    if actual.status != expected.expected_status {
+                });
+                continue;
+            }
+            for actual in matched {
+                if actual.status != expected.expected_status {
+                    changes.push(ContractDriftChange {
+                        path: path.clone(),
+                        kind: "status-changed".into(),
+                        detail: format!("{} → {}", expected.expected_status, actual.status),
+                        breaking: true,
+                    });
+                }
+                if let Some(schema) = &expected.response_schema {
+                    let Some(body) = &actual.body else {
                         changes.push(ContractDriftChange {
-                            path: format!("{} {}", expected.method, expected.path),
-                            kind: "status-changed".into(),
-                            detail: format!("{} → {}", expected.expected_status, actual.status),
+                            path: path.clone(),
+                            kind: "missing-body".into(),
+                            detail: "observed response body is missing; expected JSON to validate"
+                                .into(),
                             breaking: true,
                         });
-                    }
-                    if let (Some(schema), Some(body)) = (&expected.response_schema, &actual.body) {
-                        let errs = crate::features::backend::BackendEngine::new()
-                            .validate_contract(body, schema);
-                        for e in errs {
-                            changes.push(ContractDriftChange {
-                                path: format!("{} {}", expected.method, expected.path),
-                                kind: "schema-breaking".into(),
-                                detail: e,
-                                breaking: true,
-                            });
-                        }
+                        continue;
+                    };
+                    for error in backend.validate_contract(body, schema) {
+                        changes.push(ContractDriftChange {
+                            path: path.clone(),
+                            kind: "schema-breaking".into(),
+                            detail: error,
+                            breaking: true,
+                        });
                     }
                 }
             }

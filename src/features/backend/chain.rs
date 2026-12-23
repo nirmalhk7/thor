@@ -1,10 +1,15 @@
-use super::{json_path, BackendEngine, ChainRunResult, ChainStep, ChainStepResult, HashMap};
+use super::{
+    json_path, BTreeMap, BackendEngine, ChainRunResult, ChainStep, ChainStepResult, HashMap,
+};
 
 impl BackendEngine {
     /// Execute a request chain end-to-end: resolve variables, send each step for
     /// real, capture response fields into the variable map, and thread them into
     /// downstream steps.
     pub fn run_chain(&self, steps: &[ChainStep]) -> Result<ChainRunResult, String> {
+        if steps.is_empty() {
+            return Err("Request chaining requires at least one step.".into());
+        }
         self.resolve_chain(steps)?;
         let mut vars: HashMap<String, String> = HashMap::new();
         let mut results = Vec::new();
@@ -12,20 +17,38 @@ impl BackendEngine {
         for step in steps {
             let req = self.build_request(step.request.clone(), &vars);
             let resp = self.send_blocking(&req)?;
-            let mut captured = Vec::new();
-            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&resp.body) {
-                self.apply_captures(step, &json, &mut vars);
-                captured = step.captures.keys().cloned().collect();
-            }
-            if !(200..300).contains(&resp.status) {
-                ok = false;
-            }
+            let capture_errors = if step.captures.is_empty() {
+                BTreeMap::new()
+            } else {
+                match serde_json::from_str(&resp.body) {
+                    Ok(json) => self.apply_captures(step, &json, &mut vars),
+                    Err(_) => step
+                        .captures
+                        .keys()
+                        .map(|var| (var.clone(), "The response body is not valid JSON.".into()))
+                        .collect(),
+                }
+            };
+            let mut captured: Vec<_> = step
+                .captures
+                .keys()
+                .filter(|var| !capture_errors.contains_key(*var))
+                .cloned()
+                .collect();
+            captured.sort();
+            let capture_failed = !capture_errors.is_empty();
+            ok &= !capture_failed && (200..300).contains(&resp.status);
             results.push(ChainStepResult {
                 name: step.name.clone(),
                 status: resp.status,
                 latency_ms: resp.latency_ms,
                 captured,
+                capture_errors,
             });
+            // A later step may need a missing value or accidentally reuse an old value.
+            if capture_failed {
+                break;
+            }
         }
         Ok(ChainRunResult {
             steps: results,
@@ -63,13 +86,14 @@ impl BackendEngine {
         Ok(order)
     }
 
-    /// Apply captured variables from a JSON response into the variable map.
+    /// Apply captured variables and report any paths missing from the response.
     pub fn apply_captures(
         &self,
         step: &ChainStep,
         response_json: &serde_json::Value,
         vars: &mut HashMap<String, String>,
-    ) {
+    ) -> BTreeMap<String, String> {
+        let mut errors = BTreeMap::new();
         for (var, path) in &step.captures {
             if let Some(v) = json_path(response_json, path) {
                 let s = match v {
@@ -77,8 +101,11 @@ impl BackendEngine {
                     other => other.to_string(),
                 };
                 vars.insert(var.clone(), s);
+            } else {
+                errors.insert(var.clone(), format!("JSON path '{path}' was not found."));
             }
         }
+        errors
     }
 }
 fn referenced_vars(input: &str) -> Vec<String> {

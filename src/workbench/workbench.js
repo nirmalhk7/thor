@@ -1,7 +1,12 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const state = { document: null, auth: { type: "none" }, response: null, pending: null, revision: 0 };
+const state = {
+  document: null, auth: { type: "none" }, response: null, pending: null, revision: 0,
+  // Textarea line formats cannot represent every imported query or form pair.
+  loadedQuery: null, loadedForm: null,
+};
 let listRevision = 0;
+let draftRevision = 0;
 function query(command) {
   let id, rejectQuery;
   const promise = new Promise((resolve, reject) => {
@@ -42,9 +47,16 @@ async function requestSpec(revision) {
   let body = { type: "empty" };
   if (type === "json") body = { type, value: JSON.parse(text) };
   if (type === "text") body = { type, text, content_type: "text/plain" };
-  if (type === "form") body = { type, entries: pairs(text, "=") };
+  if (type === "form") body = { type, entries: state.loadedForm ?? pairs(text, "=") };
   if (type === "binary") body = { type, data: text, content_type: "application/octet-stream" };
-  return { method: $("method").value, url: $("url").value, headers: pairs($("headers").value, ":"), query: pairs($("params").value, "="), body, auth: await authentication(revision) };
+  return {
+    method: $("method").value,
+    url: $("url").value,
+    headers: pairs($("headers").value, ":"),
+    query: state.loadedQuery ?? pairs($("params").value, "="),
+    body,
+    auth: await authentication(revision),
+  };
 }
 function variables() {
   const values = JSON.parse($("variables").value);
@@ -86,6 +98,9 @@ function cancelRun() {
 async function send(event) {
   event.preventDefault();
   if (state.pending) return;
+  let checks;
+  try { checks = ThorCollections.parseResponseChecks($("response-checks").value); }
+  catch (error) { message(`${error.message} No request was sent.`, true); return; }
   const run = { operation: null };
   state.pending = run;
   const revision = state.revision;
@@ -94,7 +109,6 @@ async function send(event) {
   $("response-summary").textContent = "Sending…";
   message("Sending request…");
   try {
-    const checks = $("response-checks").value;
     const runVariables = variables();
     const request = await requestSpec(revision);
     if (state.pending !== run) return;
@@ -157,8 +171,10 @@ async function openRequest(id) {
   $("method").value = item.request.method; $("url").value = item.request.url; $("request-title").value = item.title;
   $("response-checks").value = JSON.stringify(item.checks ?? {}, null, 2);
   $("headers").value = item.request.headers.map(header => `${header.name}: ${header.value}`).join("\n");
-  $("params").value = item.request.query.map(entry => `${entry.name}=${entry.value}`).join("\n");
+  state.loadedQuery = item.request.query;
+  $("params").value = state.loadedQuery.map(entry => `${entry.name}=${entry.value}`).join("\n");
   const body = item.request.body;
+  state.loadedForm = body.type === "form" ? body.entries : null;
   $("body-type").value = body.type; $("body").disabled = body.type === "empty";
   $("body").value = body.type === "json" ? JSON.stringify(body.value, null, 2) : body.type === "form" ? body.entries.map(entry => `${entry.name}=${entry.value}`).join("\n") : body.text || body.data || "";
   $("auth-type").value = state.auth.type === "bearer" ? "bearer" : "none"; $("token").value = ""; $("token").disabled = $("auth-type").value === "none";
@@ -182,26 +198,31 @@ $("project-form").addEventListener("submit", async event => {
 $("save").addEventListener("click", async () => {
   $("save").disabled = true;
   const revision = state.revision;
+  const submittedDraft = draftRevision;
   try {
     if (!$("project").value) throw new Error("Create or select a project first");
     if (!$("request-title").value.trim()) throw new Error("Name this request before saving");
-    let checks;
-    try { checks = JSON.parse($("response-checks").value); }
-    catch { throw new Error("Enter valid JSON in Response checks before saving."); }
-    if (!checks || typeof checks !== "object" || Array.isArray(checks)) throw new Error("Response checks must be a JSON object.");
+    const checks = ThorCollections.parseResponseChecks($("response-checks").value);
     const command = { command: "request_save", project: $("project").value, title: $("request-title").value, checks, request: await requestSpec(revision) };
     if (revision !== state.revision) return;
     if (state.document) { command.id = state.document.id; command.revision = state.document.revision; }
     const result = await call(command);
     if (revision !== state.revision) return;
     state.document = result;
-    $("dirty").textContent = "Saved"; $("save-status").textContent = "Saved to project";
+    if (submittedDraft === draftRevision) {
+      $("dirty").textContent = "Saved";
+      $("save-status").textContent = "Saved to project";
+    } else {
+      $("save-status").textContent = "Earlier edits saved. Save again to keep your current changes.";
+    }
     await requests();
   } catch (error) { if (revision === state.revision) message(error.message, true); }
   finally { $("save").disabled = false; }
 });
 function resetRequest({ keepVariables = false } = {}) {
   state.revision += 1;
+  state.loadedQuery = null;
+  state.loadedForm = null;
   setOpeningRequest(false);
   cancelRun();
   clearResponse();
@@ -217,7 +238,17 @@ $("new-request").addEventListener("click", () => {
 });
 $("body-type").addEventListener("change", () => { $("body").disabled = $("body-type").value === "empty"; });
 $("auth-type").addEventListener("change", () => { state.auth = { type: "none" }; $("token").disabled = $("auth-type").value === "none"; $("token").value = ""; });
-$("request-form").addEventListener("input", () => { $("dirty").textContent = "Unsaved changes"; });
+function markDraftEdited() {
+  draftRevision += 1;
+  $("dirty").textContent = "Unsaved changes";
+  $("save-status").textContent = "";
+}
+$("request-form").addEventListener("input", event => {
+  if (event.target === $("params")) state.loadedQuery = null;
+  if (event.target === $("body")) state.loadedForm = null;
+  if (event.target !== $("variables")) markDraftEdited();
+});
+$("request-title").addEventListener("input", markDraftEdited);
 const editorTabs = Array.from(document.querySelectorAll("[data-panel]"));
 function selectEditorTab(tab) {
   for (const item of editorTabs) {
@@ -273,7 +304,11 @@ projects().catch(error => message(error.message, true));
 
 
 $("collection-file").addEventListener("change", async event => {
-  const file=event.target.files?.[0]; event.target.value=""; if(!file)return;
+  const input = event.target;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  input.disabled = true;
   try {
     const project = $("project").value;
     if (!project) throw new Error("Select or create a project before importing.");
@@ -281,15 +316,26 @@ $("collection-file").addEventListener("change", async event => {
     if (file.size > 2 * 1024 * 1024) throw new Error("Collection files must be at most 2 MiB.");
     const imported = ThorCollections.parseCollection(JSON.parse(await file.text()));
     if (!imported.requests.length) throw new Error("This collection contains no supported HTTP requests.");
-    let saved = 0;
-    for (const item of imported.requests) {
-      await call({ command: "request_save", project, title: item.title, request: item.request });
-      saved += 1;
+    for (const [index, item] of imported.requests.entries()) {
+      try { await call({ command: "request_save", project, title: item.title, request: item.request }); }
+      catch (error) {
+        let refreshMessage = "";
+        if (index && $("project").value === project) {
+          try { await requests(); }
+          catch { refreshMessage = " The saved requests list could not be refreshed."; }
+        }
+        const saved = index ? `Saved the first ${index}` : "Saved 0";
+        const failed = `Request ${index + 1} (“${item.title}”) could not be saved. ${error.message}`;
+        const retry = index ? ` To retry, import requests starting at ${index + 1}.` : "";
+        message(`${saved} of ${imported.requests.length} requests in ${projectName}. ${failed}${retry}${refreshMessage}`, true);
+        return;
+      }
     }
     if ($("project").value === project) await requests();
     const destination = $("project").value === project ? "" : ` into ${projectName}`;
-    message(`Imported ${saved} requests from ${imported.name}${destination}. No requests were sent.`);
-  } catch(error){ message(error.message,true); }
+    message(`Imported ${imported.requests.length} requests from ${imported.name}${destination}. No requests were sent.`);
+  } catch (error) { message(error.message, true); }
+  finally { input.disabled = false; }
 });
 $("export-collection").addEventListener("click", async () => {
   const button = $("export-collection");

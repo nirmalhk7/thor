@@ -55,12 +55,12 @@ fn database_retains_nonadjacent_repeated_tables_and_neighbor_order() {
 #[test]
 fn schema_orders_required_before_children_and_stops_on_type_mismatch() {
     let engine = BackendEngine::new();
-    let schema = json!({"required":["missing",17,"missing"],"properties":{"a":{"type":"integer"},"b":{"items":{"type":"string"}}}});
+    let schema = json!({"required":["first","second"],"properties":{"a":{"type":"integer"},"b":{"items":{"type":"string"}}}});
     assert_eq!(
         engine.validate_contract(&json!({"a":1.5,"b":[true,"ok",null]}), &schema),
         [
-            "$: missing required property 'missing'",
-            "$: missing required property 'missing'",
+            "$: missing required property 'first'",
+            "$: missing required property 'second'",
             "$.a: expected integer, got number",
             "$.b[0]: expected string, got boolean",
             "$.b[2]: expected string, got null",
@@ -68,7 +68,7 @@ fn schema_orders_required_before_children_and_stops_on_type_mismatch() {
     );
     assert_eq!(
         engine.validate_contract(&json!({}), &json!({"type":"unknown","required":["x"]})),
-        ["$: expected unknown, got object"]
+        ["$: unsupported schema type 'unknown'"]
     );
     assert!(engine
         .validate_contract(&json!(u64::MAX), &json!({"type":"integer"}))

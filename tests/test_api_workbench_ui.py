@@ -46,6 +46,7 @@ class ApiWorkbenchUiTests(unittest.TestCase):
                     const saved = JSON.parse(localStorage.getItem("fixture-request"));
                     onSuccess(JSON.stringify(saved ? [saved] : []));
                 } else if (command.command === "request_save") {
+                    if (!command.title.trim()) return onFailure(400, "Name must not be empty");
                     const saved = {...command, id:"r1", revision:1, request:{
                         ...command.request, headers:command.request.headers ?? [], query:command.request.query ?? []
                     }};
@@ -82,6 +83,25 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.page.keyboard.press("Tab")
         self.expect(self.page.locator("#params")).to_be_focused()
 
+    def import_collection(self, *names):
+        self.upload_collection([
+            {"name": name, "request": {"method": "GET", "url": f"http://localhost/{index}"}}
+            for index, name in enumerate(names)
+        ])
+
+    def upload_collection(self, items):
+        self.page.locator("#collection-file").set_input_files({
+            "name": "fixtures.json",
+            "mimeType": "application/json",
+            "buffer": json.dumps({
+                "info": {
+                    "name": "Fixtures",
+                    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+                },
+                "item": items,
+            }).encode(),
+        })
+
     def test_collection_import_keeps_original_project_while_switching(self):
         self.page.evaluate("""() => {
             const project = document.getElementById("project");
@@ -97,20 +117,7 @@ class ApiWorkbenchUiTests(unittest.TestCase):
                 else finish();
             };
         }""")
-        self.page.locator("#collection-file").set_input_files({
-            "name": "fixtures.json",
-            "mimeType": "application/json",
-            "buffer": json.dumps({
-                "info": {
-                    "name": "Fixtures",
-                    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-                },
-                "item": [
-                    {"name": name, "request": {"method": "GET", "url": f"http://localhost/{name}"}}
-                    for name in ("first", "second")
-                ],
-            }).encode(),
-        })
+        self.import_collection("first", "second")
         self.page.wait_for_function("typeof window.finishImport === 'function'")
         self.page.locator("#project").select_option("p2")
         self.page.evaluate("window.finishImport()")
@@ -118,6 +125,91 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.assertEqual(self.page.evaluate("window.importProjects"), ["p1", "p1"])
         self.expect(self.page.locator("#project")).to_have_value("p2")
         self.assertEqual(self.page.evaluate("window.transfers"), [])
+
+    def test_collection_import_rejects_whitespace_title_before_writing(self):
+        self.import_collection("First", "   ")
+        self.expect(self.page.locator("#message")).to_contain_text("Request 2 needs a non-empty name.", timeout=1000)
+        self.assertIsNone(self.page.evaluate('localStorage.getItem("fixture-request")'))
+        self.expect(self.page.locator("#requests")).to_have_text("Save your first request here.")
+
+    def test_collection_import_reports_and_lists_requests_saved_before_failure(self):
+        self.page.evaluate("""() => {
+            const original = window.cefQuery;
+            window.cefQuery = options => {
+                const command = JSON.parse(options.request);
+                if (command.command === "request_save" && command.title === "Second") {
+                    return options.onFailure(500, "Fixture write failed.");
+                }
+                return original(options);
+            };
+        }""")
+        self.import_collection("First", "Second", "Third")
+        self.expect(self.page.locator("#message")).to_contain_text("Saved the first 1 of 3 requests", timeout=1000)
+        self.expect(self.page.locator("#message")).to_contain_text("Fixture write failed.")
+        self.expect(self.page.locator("#requests").get_by_role("button")).to_have_text("First")
+        self.assertEqual(self.page.evaluate("window.transfers"), [])
+
+    def test_opened_request_keeps_its_query_pairs_until_params_are_edited(self):
+        self.upload_collection([{
+            "name": "Imported query",
+            "request": {
+                "method": "GET",
+                "url": "http://127.0.0.1/fixture?greeting=%20%20hello%20%20&feature%3Dflag=on",
+            },
+        }])
+        self.page.get_by_role("button", name="Imported query").click()
+        self.page.get_by_label("Request URL").fill("http://127.0.0.1/updated")
+        send = self.page.locator("#send")
+        send.click()
+        query = [
+            {"name": "greeting", "value": "  hello  "},
+            {"name": "feature=flag", "value": "on"},
+        ]
+        self.assertEqual(self.page.evaluate("window.transfers[0].command.request.query"), query)
+        self.page.evaluate("window.respond(0)")
+        self.page.get_by_role("button", name="Save request").click()
+        self.expect(self.page.locator("#save-status")).to_have_text("Saved to project")
+        self.assertEqual(self.page.evaluate('JSON.parse(localStorage.getItem("fixture-request")).request.query'), query)
+
+        self.page.get_by_label("Query parameters").fill(" feature = flag=off ")
+        send.click()
+        self.assertEqual(self.page.evaluate("window.transfers[1].command.request.query"), [
+            {"name": "feature", "value": "flag=off"},
+        ])
+
+    def test_opened_form_keeps_its_pairs_until_the_body_is_edited(self):
+        self.upload_collection([{
+            "name": "Imported form",
+            "request": {
+                "method": "POST",
+                "url": "http://127.0.0.1/fixture",
+                "body": {"mode": "urlencoded", "urlencoded": [
+                    {"key": "greeting", "value": "  hello  "},
+                    {"key": "feature=flag", "value": "on"},
+                ]},
+            },
+        }])
+        self.page.get_by_role("button", name="Imported form").click()
+        send = self.page.locator("#send")
+        send.click()
+        entries = [
+            {"name": "greeting", "value": "  hello  "},
+            {"name": "feature=flag", "value": "on"},
+        ]
+        self.assertEqual(self.page.evaluate("window.transfers[0].command.request.body.entries"), entries)
+        self.page.evaluate("window.respond(0)")
+        self.page.get_by_role("button", name="Save request").click()
+        self.expect(self.page.locator("#save-status")).to_have_text("Saved to project")
+        self.assertEqual(
+            self.page.evaluate('JSON.parse(localStorage.getItem("fixture-request")).request.body.entries'), entries,
+        )
+
+        self.page.get_by_role("tab", name="Body").click()
+        self.page.get_by_label("Request body").fill(" feature = flag=off ")
+        send.click()
+        self.assertEqual(self.page.evaluate("window.transfers[1].command.request.body.entries"), [
+            {"name": "feature", "value": "flag=off"},
+        ])
 
     def test_export_waits_for_native_save_and_reports_cancellation_or_failure(self):
         status = self.page.locator("#message")
@@ -201,6 +293,74 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         checks.fill('{"status":404}')
         self.page.evaluate("window.respond(0)")
         self.expect(self.page.locator("#check-results")).to_have_text("PASS · HTTP status is 200")
+
+    def test_invalid_response_checks_do_not_send_post(self):
+        self.page.get_by_label("HTTP method").fill("POST")
+        self.page.get_by_label("Request URL").fill("http://127.0.0.1/fixture")
+        self.page.get_by_role("tab", name="Checks").click()
+        checks = self.page.get_by_label("Response checks (JSON)")
+        send = self.page.locator("#send")
+        checks.fill('{"status":')
+        send.click()
+        self.assertEqual(self.page.evaluate("window.transfers.length"), 0)
+        self.expect(self.page.locator("#message")).to_contain_text("No request was sent.")
+
+        checks.fill('{"headers":{"Accept":false}}')
+        send.click()
+        self.assertEqual(self.page.evaluate("window.transfers.length"), 0)
+        self.expect(self.page.locator("#message")).to_contain_text("Expected headers must be a JSON object of strings.")
+
+        checks.fill('{"status":200}')
+        send.click()
+        self.assertEqual(self.page.evaluate("window.transfers[0].command.request.method"), "POST")
+        self.page.evaluate("window.respond(0)")
+        self.expect(self.page.locator("#check-results")).to_have_text("PASS · HTTP status is 200")
+
+    def test_save_completion_keeps_newer_edits_unsaved(self):
+        self.page.evaluate("""() => {
+            const original = window.cefQuery;
+            window.saves = [];
+            window.cefQuery = options => {
+                const command = JSON.parse(options.request);
+                if (command.command !== "request_save") return original(options);
+                const finish = () => original({...options, onSuccess: value => {
+                    const saved = {...JSON.parse(value), revision: window.saves.length};
+                    localStorage.setItem("fixture-request", JSON.stringify(saved));
+                    options.onSuccess(JSON.stringify(saved));
+                }});
+                window.saves.push({command, finish});
+            };
+        }""")
+        url = self.page.get_by_label("Request URL")
+        title = self.page.get_by_label("Request name")
+        save = self.page.get_by_role("button", name="Save request")
+        self.page.get_by_role("tab", name="Checks").click()
+        checks = self.page.get_by_label("Response checks (JSON)")
+        dirty = self.page.locator("#dirty")
+        url.fill("http://127.0.0.1/first")
+        title.fill("First")
+        checks.fill('{"status":200}')
+        save.click()
+        url.fill("http://127.0.0.1/second")
+        title.fill("Second")
+        checks.fill('{"status":201}')
+        self.page.evaluate("window.saves[0].finish()")
+        self.expect(self.page.get_by_role("button", name="First", exact=True)).to_be_visible()
+        self.expect(dirty).to_have_text("Unsaved changes", timeout=1000)
+        self.expect(self.page.locator("#save-status")).not_to_have_text("Saved to project")
+        self.assertEqual(self.page.evaluate("window.saves[0].command.request.url"), "http://127.0.0.1/first")
+
+        save.click()
+        command = self.page.evaluate("window.saves[1].command")
+        self.assertEqual((command["id"], command["revision"]), ("r1", 1))
+        self.assertEqual((command["title"], command["request"]["url"], command["checks"]), (
+            "Second", "http://127.0.0.1/second", {"status": 201},
+        ))
+        self.page.evaluate("window.saves[1].finish()")
+        self.expect(dirty).to_have_text("Saved")
+        title.fill("Renamed")
+        self.expect(dirty).to_have_text("Unsaved changes")
+        self.expect(self.page.locator("#save-status")).to_be_empty()
 
     def test_saved_checks_reopen_and_run_with_their_request(self):
         self.page.get_by_label("Request URL").fill("http://localhost/fixture")
