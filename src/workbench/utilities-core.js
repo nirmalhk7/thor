@@ -1,3 +1,15 @@
+function textStatistics(input, utf8) {
+  let codePoints = 0;
+  for (const _ of input) codePoints++;
+  let graphemes = 0;
+  for (const _ of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(input)) graphemes++;
+  let wordCount = 0;
+  for (const { isWordLike } of new Intl.Segmenter(undefined, { granularity: "word" }).segment(input)) {
+    if (isWordLike) wordCount++;
+  }
+  return `Unicode code points: ${codePoints}\nGraphemes: ${graphemes}\nWords: ${wordCount}\nLines: ${input ? input.split(/\r\n|\r|\n/).length : 0}\nUTF-8 bytes: ${utf8.encode(input).length}`;
+}
+
 (function foundation() {
   "use strict";
   const tools = new Map();
@@ -143,6 +155,6 @@
 
   globalThis.thorUtilityCore = {
     tools, run, add, field, area, choice, assert, integer, number, json, inputLimit, outputLimit, usesField,
-    validateTree, utf8, utf8Text, hex, base64, unbase64, randomInt,
+    validateTree, textStatistics, utf8, utf8Text, hex, base64, unbase64, randomInt,
   };
 })();
