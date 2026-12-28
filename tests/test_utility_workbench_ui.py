@@ -116,6 +116,34 @@ class UtilityWorkbenchUiTests(unittest.TestCase):
         self.expect(self.page.get_by_label("Text or Base64")).to_have_value("Order ✓ — 東京")
         self.expect(self.page.locator("#utility-result")).to_be_empty()
 
+    def test_statistics_counts_ascii_line_endings_and_unicode_clusters(self):
+        for value, expected in [
+            ("", (0, 0, 0, 0, 0)),
+            ("a\r\nb\rc\n", (7, 6, 3, 4, 7)),
+            ("\r\r\n\n", (4, 3, 0, 4, 4)),
+            ("a" * 262144, (262144, 262144, 1, 1, 262144)),
+            ("e\u0301 👩‍💻\r\n", (8, 4, 1, 2, 17)),
+        ]:
+            result = self.run_tool("statistics", input=value)["text"]
+            points, clusters, words, lines, size = expected
+            self.assertEqual(result, (
+                f"Unicode code points: {points}\nGraphemes: {clusters}\nWords: {words}\n"
+                f"Lines: {lines}\nUTF-8 bytes: {size}"
+            ))
+
+    def test_emoji_results_preserve_order_and_limit(self):
+        self.select("emoji")
+        search = self.page.get_by_label("Search by name or emoji")
+        for query in ["", " ROCKET ", "🚀", "no match in this catalog"]:
+            search.fill(query)
+            self.page.get_by_role("button", name="Run", exact=True).click()
+            expected = self.page.evaluate(r"""query => {
+              const key = query.trim().toLowerCase();
+              return thorUtilityEmoji.emoji.filter(e => e.label.toLowerCase().includes(key) || e.unicode === key)
+                .slice(0, 100).map(e => e.unicode + "\t" + e.label).join("\n") || "No matching emoji.";
+            }""", query)
+            self.assertEqual(self.page.locator("#utility-result").text_content(), expected)
+
     def test_every_entry_has_a_working_example_or_actionable_input_prompt(self):
         report = self.page.evaluate("""async () => {
           const {tools, run} = thorUtilityCore;
