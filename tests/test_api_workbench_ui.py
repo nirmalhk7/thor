@@ -126,6 +126,27 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.expect(self.page.locator("#project")).to_have_value("p2")
         self.assertEqual(self.page.evaluate("window.transfers"), [])
 
+    def test_completed_import_reports_saves_when_refresh_fails(self):
+        self.page.evaluate("""() => {
+            const original = window.cefQuery;
+            window.cefQuery = options => {
+                if (JSON.parse(options.request).command === "request_list") {
+                    window.cefQuery = original;
+                    return options.onFailure(500, "List unavailable.");
+                }
+                return original(options);
+            };
+        }""")
+        self.import_collection("First")
+        message = self.page.locator("#message")
+        self.expect(message).to_have_attribute("data-error", "true", timeout=1500)
+        self.assertEqual(self.page.evaluate('JSON.parse(localStorage.getItem("fixture-request")).title'), "First")
+        self.expect(message).to_contain_text("Imported 1", timeout=1000)
+        self.expect(message).to_contain_text("could not be refreshed")
+        self.expect(self.page.locator("#collection-file")).to_be_enabled()
+        self.page.reload()
+        self.expect(self.page.locator("#requests").get_by_role("button")).to_have_text("First")
+
     def test_collection_import_rejects_whitespace_title_before_writing(self):
         self.import_collection("First", "   ")
         self.expect(self.page.locator("#message")).to_contain_text("Request 2 needs a non-empty name.", timeout=1000)
@@ -294,6 +315,29 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.page.evaluate("window.respond(0)")
         self.expect(self.page.locator("#check-results")).to_have_text("PASS · HTTP status is 200")
 
+    def test_invalid_checks_clear_prior_success_before_retry(self):
+        self.page.get_by_label("Request URL").fill("http://localhost/first")
+        self.page.get_by_role("tab", name="Checks").click()
+        checks = self.page.get_by_label("Response checks (JSON)")
+        checks.fill('{"status":200}')
+        send = self.page.locator("#send")
+        send.click()
+        self.page.evaluate("window.respond(0, 'first response')")
+        results = self.page.locator("#check-results")
+        self.expect(results).to_contain_text("PASS")
+        self.page.get_by_label("Request URL").fill("http://localhost/second")
+        checks.fill('{"status":')
+        send.click()
+        self.assertEqual(self.page.evaluate("window.transfers.length"), 1)
+        self.expect(results).to_be_empty(timeout=1000)
+        self.expect(self.page.locator("#response-body")).to_be_empty()
+        self.expect(self.page.locator("#copy-response")).to_be_disabled()
+        self.expect(self.page.locator("#response-summary")).to_have_text("No request sent")
+        checks.fill('{"status":201}')
+        send.click()
+        self.page.evaluate("window.respond(1)")
+        self.expect(results).to_have_text("FAIL · HTTP status is 201")
+
     def test_invalid_response_checks_do_not_send_post(self):
         self.page.get_by_label("HTTP method").fill("POST")
         self.page.get_by_label("Request URL").fill("http://127.0.0.1/fixture")
@@ -316,7 +360,7 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.page.evaluate("window.respond(0)")
         self.expect(self.page.locator("#check-results")).to_have_text("PASS · HTTP status is 200")
 
-    def test_save_completion_keeps_newer_edits_unsaved(self):
+    def delay_saves(self):
         self.page.evaluate("""() => {
             const original = window.cefQuery;
             window.saves = [];
@@ -331,6 +375,25 @@ class ApiWorkbenchUiTests(unittest.TestCase):
                 window.saves.push({command, finish});
             };
         }""")
+
+    def test_save_completing_after_new_request_refreshes_only_the_list(self):
+        self.delay_saves()
+        url = self.page.get_by_label("Request URL")
+        url.fill("http://localhost/first")
+        self.page.get_by_label("Request name").fill("First")
+        self.page.locator("#save").click()
+        self.page.locator("#new-request").click()
+        url.fill("http://localhost/second")
+        self.page.evaluate("window.saves[0].finish()")
+        saved = self.page.locator("#requests").get_by_role("button", name="First")
+        self.expect(saved).to_be_visible(timeout=2000)
+        self.expect(saved).to_have_attribute("aria-current", "false")
+        self.expect(url).to_have_value("http://localhost/second")
+        self.expect(self.page.locator("#dirty")).to_have_text("Unsaved changes")
+        self.expect(self.page.locator("#save-status")).to_be_empty()
+
+    def test_save_completion_keeps_newer_edits_unsaved(self):
+        self.delay_saves()
         url = self.page.get_by_label("Request URL")
         title = self.page.get_by_label("Request name")
         save = self.page.get_by_role("button", name="Save request")

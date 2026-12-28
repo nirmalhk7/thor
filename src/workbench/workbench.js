@@ -98,13 +98,13 @@ function cancelRun() {
 async function send(event) {
   event.preventDefault();
   if (state.pending) return;
+  clearResponse();
   let checks;
   try { checks = ThorCollections.parseResponseChecks($("response-checks").value); }
   catch (error) { message(`${error.message} No request was sent.`, true); return; }
   const run = { operation: null };
   state.pending = run;
   const revision = state.revision;
-  clearResponse();
   $("send").disabled = true;
   $("response-summary").textContent = "Sending…";
   message("Sending request…");
@@ -195,6 +195,15 @@ $("project-form").addEventListener("submit", async event => {
   try { const project = await call({ command: "project_create", name: $("project-name").value }); $("project-name").value = ""; resetRequest({ keepVariables: true }); await projects(project.id); }
   catch (error) { message(error.message, true); }
 });
+function acknowledgeSave(result, submittedDraft) {
+  state.document = result;
+  if (submittedDraft === draftRevision) {
+    $("dirty").textContent = "Saved";
+    $("save-status").textContent = "Saved to project";
+  } else {
+    $("save-status").textContent = "Earlier edits saved. Save again to keep your current changes.";
+  }
+}
 $("save").addEventListener("click", async () => {
   $("save").disabled = true;
   const revision = state.revision;
@@ -207,15 +216,8 @@ $("save").addEventListener("click", async () => {
     if (revision !== state.revision) return;
     if (state.document) { command.id = state.document.id; command.revision = state.document.revision; }
     const result = await call(command);
-    if (revision !== state.revision) return;
-    state.document = result;
-    if (submittedDraft === draftRevision) {
-      $("dirty").textContent = "Saved";
-      $("save-status").textContent = "Saved to project";
-    } else {
-      $("save-status").textContent = "Earlier edits saved. Save again to keep your current changes.";
-    }
-    await requests();
+    if (revision === state.revision) acknowledgeSave(result, submittedDraft);
+    if (command.project === $("project").value) await requests();
   } catch (error) { if (revision === state.revision) message(error.message, true); }
   finally { $("save").disabled = false; }
 });
@@ -303,6 +305,16 @@ setProjectDisclosure();
 projects().catch(error => message(error.message, true));
 
 
+async function refreshImportedRequests(project) {
+  if ($("project").value !== project) return "";
+  try {
+    await requests();
+    return "";
+  } catch (error) {
+    return ` The saved requests list could not be refreshed. ${error.message}`;
+  }
+}
+
 $("collection-file").addEventListener("change", async event => {
   const input = event.target;
   const file = input.files?.[0];
@@ -319,11 +331,7 @@ $("collection-file").addEventListener("change", async event => {
     for (const [index, item] of imported.requests.entries()) {
       try { await call({ command: "request_save", project, title: item.title, request: item.request }); }
       catch (error) {
-        let refreshMessage = "";
-        if (index && $("project").value === project) {
-          try { await requests(); }
-          catch { refreshMessage = " The saved requests list could not be refreshed."; }
-        }
+        const refreshMessage = index ? await refreshImportedRequests(project) : "";
         const saved = index ? `Saved the first ${index}` : "Saved 0";
         const failed = `Request ${index + 1} (“${item.title}”) could not be saved. ${error.message}`;
         const retry = index ? ` To retry, import requests starting at ${index + 1}.` : "";
@@ -331,9 +339,11 @@ $("collection-file").addEventListener("change", async event => {
         return;
       }
     }
-    if ($("project").value === project) await requests();
+    const refreshMessage = await refreshImportedRequests(project);
     const destination = $("project").value === project ? "" : ` into ${projectName}`;
-    message(`Imported ${imported.requests.length} requests from ${imported.name}${destination}. No requests were sent.`);
+    const count = imported.requests.length;
+    const summary = `Imported ${count} ${count === 1 ? "request" : "requests"} from ${imported.name}${destination}.`;
+    message(`${summary} No requests were sent.${refreshMessage}`, Boolean(refreshMessage));
   } catch (error) { message(error.message, true); }
   finally { input.disabled = false; }
 });
