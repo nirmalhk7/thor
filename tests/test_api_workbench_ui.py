@@ -467,7 +467,7 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         saved_request.click()
         checks.evaluate("element => { element.focus(); element.select(); }")
         self.page.keyboard.insert_text('{"status":404}')
-        self.expect(checks).to_have_value("{}")
+        self.expect(checks).to_have_value('{"status":200}')
         self.assertFalse(save.evaluate("element => { element.focus(); return document.activeElement === element; }"))
         self.page.keyboard.press("Control+Enter")
         self.assertEqual(self.page.evaluate("window.transfers.length"), 0)
@@ -488,3 +488,38 @@ class ApiWorkbenchUiTests(unittest.TestCase):
             self.page.evaluate('JSON.parse(localStorage.getItem("fixture-request")).checks'),
             {"status": 201},
         )
+
+    def test_failed_open_preserves_unsaved_request_and_can_retry(self):
+        url = self.page.get_by_label("Request URL")
+        name = self.page.get_by_label("Request name")
+        self.page.get_by_role("tab", name="Checks").click()
+        checks = self.page.get_by_label("Response checks (JSON)")
+        url.fill("http://fixture.invalid/saved")
+        name.fill("Saved fixture")
+        self.page.get_by_role("button", name="Save request").click()
+        self.expect(self.page.locator("#save-status")).to_have_text("Saved to project")
+        self.page.get_by_role("button", name="New request").click()
+        url.fill("http://fixture.invalid/draft")
+        name.fill("Unsaved fixture")
+        checks.fill('{"status":201}')
+        self.page.evaluate("""() => {
+            const original = window.cefQuery;
+            window.cefQuery = options => {
+                if (JSON.parse(options.request).command !== "request_open") return original(options);
+                window.rejectRead = () => options.onFailure(500, "Fixture disk read interrupted.");
+                window.cefQuery = original;
+            };
+        }""")
+        saved = self.page.get_by_role("button", name="Saved fixture")
+        saved.click()
+        self.page.evaluate("window.rejectRead()")
+        self.expect(self.page.locator("#message")).to_have_text("Fixture disk read interrupted.")
+        self.expect(url).to_have_value("http://fixture.invalid/draft", timeout=1500)
+        self.expect(name).to_have_value("Unsaved fixture")
+        self.expect(checks).to_have_value('{"status":201}')
+        self.expect(self.page.locator("#dirty")).to_have_text("Unsaved changes")
+        self.expect(self.page.locator("#save")).to_be_enabled()
+        self.assertEqual(self.page.evaluate("window.transfers"), [])
+        saved.click()
+        self.expect(url).to_have_value("http://fixture.invalid/saved")
+        self.expect(self.page.locator("#dirty")).to_have_text("Saved")

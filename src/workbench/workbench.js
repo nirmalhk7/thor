@@ -7,6 +7,7 @@ const state = {
 };
 let listRevision = 0;
 let draftRevision = 0;
+let latestOpen = null;
 function query(command) {
   let id, rejectQuery;
   const promise = new Promise((resolve, reject) => {
@@ -154,19 +155,23 @@ function setOpeningRequest(opening) {
   $("request-save-line").inert = opening;
 }
 async function openRequest(id) {
-  resetRequest({ keepVariables: true });
+  const opening = Symbol();
+  latestOpen = opening;
   setOpeningRequest(true);
   message("Opening saved request…");
-  const revision = state.revision;
   let item;
   try { item = await call({ command: "request_open", id }); }
   catch (error) {
-    if (revision === state.revision) message(error.message, true);
+    if (latestOpen === opening) {
+      latestOpen = null;
+      setOpeningRequest(false);
+      message(error.message, true);
+    }
     return;
-  } finally {
-    if (revision === state.revision) setOpeningRequest(false);
   }
-  if (revision !== state.revision) return;
+  if (latestOpen !== opening) return;
+  resetRequest({ keepVariables: true });
+  latestOpen = opening;
   state.document = item; state.auth = item.request.auth;
   $("method").value = item.request.method; $("url").value = item.request.url; $("request-title").value = item.title;
   $("response-checks").value = JSON.stringify(item.checks ?? {}, null, 2);
@@ -181,7 +186,9 @@ async function openRequest(id) {
   $("auth-status").textContent = state.auth.type === "bearer" ? "Saved credential reference selected. Enter a token to replace it." : "No saved authentication.";
   $("dirty").textContent = "Saved"; $("save-status").textContent = "";
   message("Saved request opened.");
-  await requests().catch(error => { if (revision === state.revision) message(error.message, true); });
+  await requests().catch(error => {
+    if (latestOpen === opening) message(error.message, true);
+  });
 }
 $("request-form").addEventListener("submit", send);
 $("cancel").addEventListener("click", () => {
@@ -222,6 +229,7 @@ $("save").addEventListener("click", async () => {
   finally { $("save").disabled = false; }
 });
 function resetRequest({ keepVariables = false } = {}) {
+  latestOpen = null;
   state.revision += 1;
   state.loadedQuery = null;
   state.loadedForm = null;
