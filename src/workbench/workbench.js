@@ -129,6 +129,7 @@ async function send(event) {
 }
 async function projects(selected) {
   const values = await call({ command: "project_list" });
+  $("requests").replaceChildren();
   $("project").replaceChildren(new Option("Select a project", ""));
   for (const project of values) $("project").add(new Option(project.name, project.id));
   if (selected) $("project").value = selected;
@@ -137,17 +138,26 @@ async function projects(selected) {
 }
 async function requests() {
   const revision = ++listRevision;
-  $("requests").replaceChildren();
-  if (!$("project").value) { $("requests").textContent = "Create a project to keep requests."; return; }
-  const values = await call({ command: "request_list", project: $("project").value });
+  const project = $("project").value;
+  if (!project) { $("requests").textContent = "Create a project to keep requests."; return; }
+  const values = await call({ command: "request_list", project }).catch(error => {
+    if (revision === listRevision) throw error;
+  });
   if (revision !== listRevision) return;
-  if (!values.length) $("requests").textContent = "Save your first request here.";
-  for (const item of values) {
+  const buttons = document.createDocumentFragment();
+  values.forEach(item => {
     const button = document.createElement("button");
     button.type = "button"; button.textContent = item.title; button.title = item.title;
+    button.dataset.requestId = item.id;
     button.setAttribute("aria-current", String(state.document?.id === item.id));
     button.addEventListener("click", () => openRequest(item.id));
-    $("requests").append(button);
+    buttons.append(button);
+  });
+  $("requests").replaceChildren(values.length ? buttons : "Save your first request here.");
+}
+function updateCurrentRequest() {
+  for (const button of $("requests").querySelectorAll("[data-request-id]")) {
+    button.setAttribute("aria-current", String(button.dataset.requestId === state.document?.id));
   }
 }
 function setOpeningRequest(opening) {
@@ -173,6 +183,7 @@ async function openRequest(id) {
   resetRequest({ keepVariables: true });
   latestOpen = opening;
   state.document = item; state.auth = item.request.auth;
+  updateCurrentRequest();
   $("method").value = item.request.method; $("url").value = item.request.url; $("request-title").value = item.title;
   $("response-checks").value = JSON.stringify(item.checks ?? {}, null, 2);
   $("headers").value = item.request.headers.map(header => `${header.name}: ${header.value}`).join("\n");
@@ -196,7 +207,11 @@ $("cancel").addEventListener("click", () => {
   $("response-summary").textContent = "Request cancelled";
   message("Request cancelled.");
 });
-$("project").addEventListener("change", () => { resetRequest({ keepVariables: true }); requests().catch(error => message(error.message, true)); });
+$("project").addEventListener("change", () => {
+  $("requests").replaceChildren();
+  resetRequest({ keepVariables: true });
+  requests().catch(error => message(error.message, true));
+});
 $("project-form").addEventListener("submit", async event => {
   event.preventDefault();
   try { const project = await call({ command: "project_create", name: $("project-name").value }); $("project-name").value = ""; resetRequest({ keepVariables: true }); await projects(project.id); }
@@ -204,6 +219,7 @@ $("project-form").addEventListener("submit", async event => {
 });
 function acknowledgeSave(result, submittedDraft) {
   state.document = result;
+  updateCurrentRequest();
   if (submittedDraft === draftRevision) {
     $("dirty").textContent = "Saved";
     $("save-status").textContent = "Saved to project";
@@ -240,7 +256,7 @@ function resetRequest({ keepVariables = false } = {}) {
   state.document = null; state.auth = { type: "none" }; $("request-form").reset(); $("method").value = "GET"; $("variables").value = runVariables;
   $("token").disabled = true; $("body").disabled = true; $("request-title").value = ""; $("dirty").textContent = "Unsaved"; $("save-status").textContent = "";
   $("auth-status").textContent = "Temporary tokens remain in memory for this session.";
-  for (const button of $("requests").querySelectorAll("[aria-current]")) button.setAttribute("aria-current", "false");
+  updateCurrentRequest();
 }
 $("new-request").addEventListener("click", () => {
   resetRequest();

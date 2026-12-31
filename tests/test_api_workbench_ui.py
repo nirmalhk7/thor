@@ -147,6 +147,78 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.page.reload()
         self.expect(self.page.locator("#requests").get_by_role("button")).to_have_text("First")
 
+    def test_saved_requests_remain_openable_after_a_failed_list_refresh(self):
+        self.import_collection("First")
+        saved = self.page.locator("#requests").get_by_role("button", name="First")
+        self.expect(saved).to_be_visible()
+        self.page.evaluate("""() => {
+            const original = window.cefQuery;
+            window.cefQuery = options => {
+                if (JSON.parse(options.request).command === "request_list") {
+                    window.cefQuery = original;
+                    return options.onFailure(500, "List temporarily unavailable.");
+                }
+                return original(options);
+            };
+        }""")
+        saved.click()
+        self.expect(self.page.locator("#message")).to_have_text("List temporarily unavailable.")
+        self.expect(saved).to_have_attribute("aria-current", "true", timeout=1200)
+        saved.click()
+        self.expect(self.page.locator("#message")).to_have_text("Saved request opened.")
+        self.expect(self.page.get_by_label("Request URL")).to_have_value("http://localhost/0")
+
+    def test_old_list_failure_does_not_overwrite_the_current_project(self):
+        self.import_collection("First")
+        saved = self.page.locator("#requests").get_by_role("button", name="First")
+        self.expect(saved).to_be_visible()
+        self.page.evaluate("""() => {
+            document.getElementById("project").add(new Option("Other project", "p2"));
+            const original = window.cefQuery;
+            window.cefQuery = options => {
+                const command = JSON.parse(options.request);
+                if (command.command !== "request_list") return original(options);
+                if (command.project === "p2") {
+                    window.rejectOldList = () => options.onFailure(500, "Old list unavailable.");
+                    return;
+                }
+                return original(options);
+            };
+        }""")
+        project = self.page.locator("#project")
+        project.select_option("p2")
+        self.expect(saved).to_have_count(0)
+        project.select_option("p1")
+        self.expect(saved).to_be_visible()
+        self.page.evaluate("window.rejectOldList()")
+        self.expect(self.page.locator("#message")).to_have_text("Enter a URL and send a request.")
+
+    def test_failed_save_preserves_draft_for_retry(self):
+        url = self.page.get_by_label("Request URL")
+        title = self.page.get_by_label("Request name")
+        url.fill("http://localhost/draft")
+        title.fill("Retry fixture")
+        self.page.evaluate("""() => {
+            const original = window.cefQuery;
+            window.cefQuery = options => {
+                if (JSON.parse(options.request).command !== "request_save") return original(options);
+                window.cefQuery = original;
+                return options.onFailure(500, "Fixture disk write interrupted.");
+            };
+        }""")
+        save = self.page.get_by_role("button", name="Save request")
+        save.click()
+        self.expect(self.page.locator("#message")).to_have_text("Fixture disk write interrupted.")
+        self.expect(self.page.locator("#dirty")).to_have_text("Unsaved changes")
+        self.expect(url).to_have_value("http://localhost/draft")
+        self.expect(title).to_have_value("Retry fixture")
+        self.assertIsNone(self.page.evaluate('localStorage.getItem("fixture-request")'))
+        save.click()
+        self.expect(self.page.locator("#save-status")).to_have_text("Saved to project")
+        self.page.reload()
+        self.page.get_by_role("button", name="Retry fixture").click()
+        self.expect(url).to_have_value("http://localhost/draft")
+
     def test_collection_import_rejects_whitespace_title_before_writing(self):
         self.import_collection("First", "   ")
         self.expect(self.page.locator("#message")).to_contain_text("Request 2 needs a non-empty name.", timeout=1000)
