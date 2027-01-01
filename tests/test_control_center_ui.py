@@ -187,6 +187,20 @@ class ControlCenterUiTests(unittest.TestCase):
         self.page.reload()
         self.expect(self.pick("Second tool")).to_have_attribute("aria-pressed", "true")
 
+    def test_pointer_selection_survives_a_filter_with_no_matches_and_reload(self):
+        search = self.page.get_by_label("Find a feature")
+        search.fill("second")
+        self.pick("Second tool").click()
+        self.expect(self.page.get_by_role("heading", name="Second tool")).to_be_visible()
+        self.expect(self.page).to_have_url(self.url + "#second")
+        search.fill("no matching fixture")
+        self.expect(self.page.get_by_text("No features match. Try another name or domain.", exact=True)).to_be_visible()
+        self.expect(self.page.get_by_role("heading", name="Second tool")).to_be_visible()
+        self.expect(self.page).to_have_url(self.url + "#second")
+        self.page.reload()
+        self.expect(self.page.get_by_role("heading", name="Second tool")).to_be_visible()
+        self.expect(self.pick("Second tool")).to_have_attribute("aria-pressed", "true")
+
     def test_inflight_result_stays_with_its_original_selection(self):
         result = self.page.locator("#feature-result")
         status = self.page.locator("#feature-status")
