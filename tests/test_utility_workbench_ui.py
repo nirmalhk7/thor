@@ -131,6 +131,20 @@ class UtilityWorkbenchUiTests(unittest.TestCase):
                 f"Lines: {lines}\nUTF-8 bytes: {size}"
             ))
 
+    def test_statistics_run_displays_ascii_and_unicode_counts(self):
+        self.select("statistics")
+        field = self.page.get_by_label("Input text")
+        run = self.page.get_by_role("button", name="Run", exact=True)
+        for value, expected in [
+            ("Red blue\nGold", "Unicode code points: 13\nGraphemes: 13\nWords: 3\nLines: 2\nUTF-8 bytes: 13"),
+            ("e\u0301 👩‍💻\n", "Unicode code points: 7\nGraphemes: 4\nWords: 1\nLines: 2\nUTF-8 bytes: 16"),
+        ]:
+            with self.subTest(value=value):
+                field.fill(value)
+                run.click()
+                self.expect(self.page.locator("#utility-status")).to_have_text("Complete")
+                self.assertEqual(self.page.locator("#utility-result").text_content(), expected)
+
     def test_emoji_results_preserve_order_and_limit(self):
         self.select("emoji")
         search = self.page.get_by_label("Search by name or emoji")
