@@ -597,10 +597,24 @@ check("Control Center search") {
     try toolbox("developer control center", "Developer Control Center")
     _ = try matches("Component Tree Lens", exact: true)
     try setSearch("performance-sla", replacing: "Search name, domain, or slug", until: "Performance SLA")
-    try clickText("Performance SLA", exact: true)
+    try key(48)
+    try key(36)
+    try waitForAccessibleText("Performance · performance-sla")
+    let selectedAddress = try waitForControl("Address — Default identity")
+    let selectedURL: String? = attribute(selectedAddress, "AXValue")
+    guard selectedURL == "thor://workbench/tools#performance-sla" else {
+        throw SmokeError("Selecting Performance SLA did not update the Control Center address")
+    }
     try setSearch("no matching fixture", replacing: "performance-sla", until: "No features match")
     _ = try matches("Performance SLA", exact: true)
-    try setSearch("", replacing: "no matching fixture", until: "Component Tree Lens")
+    let address = try waitForControl("Address — Default identity")
+    let url: String? = attribute(address, "AXValue")
+    guard url == "thor://workbench/tools#performance-sla" else {
+        throw SmokeError("The Control Center address did not reflect the selected feature")
+    }
+    try key(15, .maskCommand)
+    _ = try matches("144 of 144 registered features", exact: true)
+    try waitForAccessibleText("Performance · performance-sla")
 }
 
 check("Toolbox offline utilities") {

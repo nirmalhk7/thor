@@ -28,8 +28,8 @@ impl QaEngine {
             return DeterminismReport {
                 runs: 0,
                 distinct_outputs: 0,
-                deterministic: true,
-                majority_ratio: 1.0,
+                deterministic: false,
+                majority_ratio: 0.0,
             };
         }
         let mut counts: HashMap<&String, usize> = HashMap::new();
@@ -41,7 +41,7 @@ impl QaEngine {
         DeterminismReport {
             runs,
             distinct_outputs: distinct,
-            deterministic: distinct == 1,
+            deterministic: runs >= 2 && distinct == 1,
             majority_ratio: majority as f64 / runs as f64,
         }
     }

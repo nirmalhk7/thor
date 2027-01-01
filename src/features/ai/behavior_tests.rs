@@ -22,29 +22,34 @@ fn tool_results_keep_existing_id_fallback_fragment_and_timestamp_rules() {
 fn schema_errors_keep_required_property_and_additional_property_order() {
     let report = AiEngine::new().json_schema_guard(
         &json!({"z":false,"a":1}),
-        &json!({"type":"object","required":["missing","missing",7],"properties":{"a":{"type":"string"}},"additionalProperties":false}),
+        &json!({"type":"object","required":["first","second"],"properties":{"a":{"type":"string"}},"additionalProperties":false}),
     );
     assert_eq!(
         report.errors,
         [
-            "$: missing required 'missing'",
-            "$: missing required 'missing'",
+            "$: missing required 'first'",
+            "$: missing required 'second'",
             "$.a: expected string",
             "$: additional property 'z' not allowed",
         ]
     );
     let engine = AiEngine::new();
     assert!(
-        engine
+        !engine
             .json_schema_guard(&json!(1.5), &json!({"type":"integer"}))
             .ok
     );
     assert!(
         engine
+            .json_schema_guard(&json!(1.0), &json!({"type":"integer"}))
+            .ok
+    );
+    assert!(
+        !engine
             .json_schema_guard(&json!(null), &json!({"type":"unrecognized"}))
             .ok
     );
-    assert!(engine.json_schema_guard(&json!(null), &json!(false)).ok);
+    assert!(!engine.json_schema_guard(&json!(null), &json!(false)).ok);
 }
 
 #[test]
@@ -60,7 +65,7 @@ fn schema_depth_limit_stops_recursive_arrays() {
         report.errors,
         [format!(
             "${}: exceeded max schema depth 32",
-            "[0]".repeat(33)
+            ".items".repeat(33)
         )]
     );
 }

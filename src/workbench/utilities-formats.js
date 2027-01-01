@@ -76,7 +76,11 @@
     return root;
   }
 
-  const namePattern = /^[\p{L}_:][\p{L}\p{M}\p{N}_.:\-\u00B7\u203F\u2040]*$/u;
+  // XML 1.0 NameStartChar and NameChar (Fifth Edition), as used by the parser.
+  const nameStart = ":A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF" +
+    "\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF" +
+    "\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}";
+  const namePattern = new RegExp("^[" + nameStart + "][" + nameStart + ".0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040-]*(?![\\s\\S])", "u");
   const escapeXml = string => string.replace(/[&<>"'\r]/g, ch => (
     { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;", "\r": "&#13;" }[ch]
   ));
@@ -209,7 +213,7 @@
     "--label": "labels", "--env-file": "env_file", "--expose": "expose", "--add-host": "extra_hosts",
   };
   const scalar = { "--hostname": "hostname", "--user": "user", "--workdir": "working_dir",
-    "--restart": "restart", "--entrypoint": "entrypoint", "--memory": "mem_limit", "--cpus": "cpus",
+    "--restart": "restart", "--memory": "mem_limit", "--cpus": "cpus",
   };
   const aliases = { "-p": "--publish", "-e": "--env", "-v": "--volume", "-l": "--label",
     "-h": "--hostname", "-u": "--user", "-w": "--workdir", "-m": "--memory",
@@ -246,6 +250,11 @@
       const short = equals < 0 ? token : token.slice(0, equals);
       const flag = Object.hasOwn(aliases, short) ? aliases[short] : short;
       const value = equals < 0 ? tokens.shift() : token.slice(equals + 1);
+      if (flag === "--entrypoint") {
+        assert(value !== undefined && (equals >= 0 || !value.startsWith("-")), "Supply a value for --entrypoint.");
+        service.entrypoint = value === "" ? [] : [value];
+        continue;
+      }
       assert(value && (equals >= 0 || !value.startsWith("-")), `Supply a value for ${flag}.`);
       if (flag === "--name") {
         assert(containerName.test(value), "Enter a valid container name.");

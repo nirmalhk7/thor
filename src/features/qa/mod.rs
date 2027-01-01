@@ -93,6 +93,9 @@ pub struct VisualDiff {
     pub pixel_diff_ratio: f64,
     pub perceptual_distance: u32,
     pub passed: bool,
+    /// Number of paired pixels compared after applying masks.
+    #[serde(default)]
+    pub compared_pixels: usize,
     /// Number of pixels excluded from comparison by `mask_regions`.
     #[serde(default)]
     pub masked_pixels: usize,
@@ -327,7 +330,7 @@ pub struct QuarantineDecision {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContractDriftChange {
     pub path: String,
-    pub kind: String, // added | removed | status-changed | schema-breaking
+    pub kind: String, // added | removed | status-changed | schema-breaking | missing-body
     pub detail: String,
     pub breaking: bool,
 }

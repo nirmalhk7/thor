@@ -170,7 +170,7 @@
   "contract-validation": {
     "fields": [
       {"name": "value", "type": "any JSON", "requirement": "Required", "description": "Captured value to validate."},
-      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Expected type, properties, and required fields."}
+      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Supports type, required, properties, and items. Unsupported constraints are reported."}
     ],
     "example": {"value": {"ok": true}, "schema": {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}}
   },
@@ -187,7 +187,7 @@
   },
   "request-chaining": {
     "fields": [
-      {"name": "steps", "type": "array of objects", "requirement": "Required", "description": "Each step has name and request. A request includes method, URL, and optional headers and body. Optional captures map names to response fields."}
+      {"name": "steps", "type": "non-empty array of objects", "requirement": "Required", "description": "Each step has name and request. A request includes method, URL, and optional headers and body. Optional captures map names to JSON response paths. The chain stops if a requested capture fails."}
     ],
     "note": "Running a chain sends HTTP requests. This catalog supplies no offline fixture for it."
   },
@@ -610,14 +610,14 @@
   },
   "compression-budget": {
     "fields": [
-      {"name": "entries", "type": "array of objects", "requirement": "Required", "description": "Recorded url, transfer_bytes, decoded_bytes, and optional content_encoding and content_type."},
+      {"name": "entries", "type": "array of objects", "requirement": "Required", "description": "Recorded url, transfer_bytes, decoded_bytes, and optional content_encoding and content_type. At least one entry must have transferred bytes."},
       {"name": "max_inflation_ratio", "type": "number", "requirement": "Optional", "description": "Maximum decoded-to-transfer ratio. Defaults to 4."}
     ],
     "example": {"entries": [{"url": "https://fixture.invalid/app.js", "transfer_bytes": 1000, "decoded_bytes": 3000, "content_encoding": "br"}], "max_inflation_ratio": 4}
   },
   "media-weight-gate": {
     "fields": [
-      {"name": "resources", "type": "array of objects", "requirement": "Required", "description": "Captured url, bytes, media_type (image, video, or other), and optional contributes_to_lcp and lcp_ms."},
+      {"name": "resources", "type": "non-empty array of objects", "requirement": "Required", "description": "Captured url, bytes, media_type (image, video, or other), and optional contributes_to_lcp and lcp_ms."},
       {"name": "max_image_bytes", "type": "non-negative integer", "requirement": "Optional", "description": "Maximum aggregate image bytes. Defaults to 1500000."},
       {"name": "max_video_bytes", "type": "non-negative integer", "requirement": "Optional", "description": "Maximum aggregate video bytes. Defaults to 5000000."},
       {"name": "max_lcp_media_bytes", "type": "non-negative integer", "requirement": "Optional", "description": "Maximum bytes for the LCP media. Defaults to 500000."}
@@ -653,8 +653,8 @@
       {"name": "baseline", "type": "array of bytes", "requirement": "Required", "description": "Baseline pixel bytes."},
       {"name": "candidate", "type": "array of bytes", "requirement": "Required", "description": "Candidate pixel bytes in matching order."},
       {"name": "threshold", "type": "number", "requirement": "Optional", "description": "Maximum changed fraction. Default 0.01."},
-      {"name": "mask_regions", "type": "array of objects", "requirement": "Optional", "description": "Mask rectangles with x, y, width, height, and optional selector."},
-      {"name": "width", "type": "non-negative integer", "requirement": "Used for masks", "description": "Image width in pixels."}
+      {"name": "mask_regions", "type": "array of objects", "requirement": "Optional", "description": "Mask rectangles with x, y, width, height, and optional selector. Masks are clipped to the image bounds."},
+      {"name": "width", "type": "positive integer", "requirement": "Required with masks", "description": "Image width in pixels."}
     ],
     "example": {"baseline": [255, 255, 255, 255, 0, 0, 0, 255], "candidate": [255, 255, 255, 255, 16, 0, 0, 255], "threshold": 0.1}
   },
@@ -676,7 +676,7 @@
   "real-vitals-gates": {
     "fields": [
       {"name": "vitals", "type": "browser metrics object", "requirement": "Required", "description": "Measured lcp_ms, inp_ms, fid_ms, cls, fcp_ms, ttfb_ms, tbt_ms, dom_content_loaded_ms, and dom_interactive_ms. Optional synthetic flag."},
-      {"name": "budgets", "type": "object", "requirement": "Required", "description": "Numeric thresholds such as max_lcp_ms, max_inp_ms, and max_cls."}
+      {"name": "budgets", "type": "object", "requirement": "Required", "description": "Set at least one numeric threshold: max_lcp_ms, max_inp_ms, max_cls, max_tbt_ms, or max_ttfb_ms."}
     ],
     "example": {"vitals": {"lcp_ms": 1300, "inp_ms": 90, "fid_ms": 15, "cls": 0.02, "fcp_ms": 700, "ttfb_ms": 200, "tbt_ms": 50, "dom_content_loaded_ms": 600, "dom_interactive_ms": 650}, "budgets": {"max_lcp_ms": 2500, "max_inp_ms": 200, "max_cls": 0.1}}
   },
@@ -714,7 +714,7 @@
   },
   "determinism-harness": {
     "fields": [
-      {"name": "outputs", "type": "array of strings", "requirement": "Required for comparison", "description": "Recorded outputs from repeated runs."},
+      {"name": "outputs", "type": "array of strings", "requirement": "Required for comparison", "description": "Recorded outputs from at least two runs."},
       {"name": "op", "type": "string", "requirement": "Optional", "description": "Use controls to generate deterministic clock and random-number setup."},
       {"name": "seed", "type": "non-negative integer", "requirement": "Optional for controls", "description": "Random seed. Defaults to 42."},
       {"name": "epoch_ms", "type": "non-negative integer", "requirement": "Optional for controls", "description": "Clock epoch in milliseconds. Defaults to 0."}
@@ -897,7 +897,7 @@
   },
   "deterministic-replay": {
     "fields": [
-      {"name": "outputs", "type": "array of strings", "requirement": "Required", "description": "Previously captured model outputs."},
+      {"name": "outputs", "type": "array of strings", "requirement": "Required", "description": "Captured model outputs from at least two runs."},
       {"name": "temperature", "type": "number", "requirement": "Optional", "description": "Sampling temperature used for the runs. Defaults to 0."}
     ],
     "example": {"outputs": ["Catalog", "Catalog", "Catalog overview"], "temperature": 0}
@@ -912,7 +912,7 @@
   "json-schema-guard": {
     "fields": [
       {"name": "value", "type": "any JSON", "requirement": "Required", "description": "Captured output to validate."},
-      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Expected output schema."}
+      {"name": "schema", "type": "JSON Schema object", "requirement": "Required", "description": "Supports type, required, properties, items, and additionalProperties. Unsupported constraints are reported."}
     ],
     "example": {"value": {"title": "Catalog"}, "schema": {"type": "object", "required": ["title"], "properties": {"title": {"type": "string"}}}}
   },

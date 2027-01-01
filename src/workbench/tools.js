@@ -53,6 +53,8 @@ function populateList(features) {
     button.addEventListener("click", () => {
       setCatalogTabStop(button);
       selectFeature(feature);
+      const fragment = `#${feature.slug}`;
+      if (window.location.hash !== fragment) window.location.replace(fragment);
     });
     const searchText = `${feature.name} ${feature.slug} ${feature.category}`.toLowerCase();
     choices.set(feature.slug, { feature, button, searchText });
