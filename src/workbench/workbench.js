@@ -2,18 +2,22 @@
 const $ = id => document.getElementById(id);
 const state = {
   document: null, auth: { type: "none" }, response: null, pending: null, revision: 0,
-  // Textarea line formats cannot represent every imported query or form pair.
-  loadedQuery: null, loadedForm: null,
+  // Textareas normalize line endings and cannot represent every imported pair.
+  loadedQuery: null, loadedBody: null,
 };
 let listRevision = 0;
 let draftRevision = 0;
+let latestOpen = null;
+const projectNotices = new Map();
 function query(command) {
   let id, rejectQuery;
   const promise = new Promise((resolve, reject) => {
     rejectQuery = reject;
     if (typeof window.cefQuery !== "function") { reject(new Error("Thor tool connection unavailable. Reopen this tool in Thor.")); return; }
     id = window.cefQuery({ request: JSON.stringify(command), onSuccess: text => {
-      try { resolve(JSON.parse(text)); } catch { reject(new Error("Invalid tool response")); }
+      const parse = command.command === "request_open" ? ThorCollections.parseRequestJson : JSON.parse;
+      try { resolve(parse(text)); }
+      catch (error) { reject(error instanceof SyntaxError ? new Error("Invalid tool response") : error); }
     }, onFailure: (_code, message) => reject(new Error(message)) });
   });
   return { promise, cancel: () => {
@@ -23,6 +27,24 @@ function query(command) {
 }
 async function call(command) { return query(command).promise; }
 function message(text, error = false) { $("message").textContent = text; $("message").dataset.error = String(error); }
+function projectName(id) {
+  return Array.from($("project").options).find(option => option.value === id)?.textContent ?? "selected project";
+}
+function renderProjectNotice() {
+  const notice = projectNotices.get($("project").value);
+  $("project-notice").hidden = !notice;
+  $("project-notice").textContent = notice?.text ?? "";
+  $("project-notice").dataset.error = String(notice?.error ?? false);
+}
+function projectNotice(project, text, error = false) {
+  if (!project) return;
+  projectNotices.set(project, { text, error });
+  renderProjectNotice();
+}
+function clearProjectNotice(project) {
+  projectNotices.delete(project);
+  renderProjectNotice();
+}
 function pairs(text, separator) {
   return text.split(/\r?\n/).filter(line => line.trim()).map((line, index) => {
     const split = line.indexOf(separator);
@@ -42,19 +64,24 @@ async function authentication(revision) {
   if (state.auth.type !== "bearer") throw new Error("Enter a bearer token before sending or saving");
   return state.auth;
 }
+const bodyFromText = new Map([
+  ["json", text => ({ type: "json", value: ThorCollections.parseRequestJson(text) })],
+  ["text", text => ({ type: "text", text, content_type: "text/plain" })],
+  ["form", text => ({ type: "form", entries: pairs(text, "=") })],
+  ["binary", text => ({ type: "binary", data: text, content_type: "application/octet-stream" })],
+]);
+function requestBody() {
+  const type = $("body-type").value;
+  if (state.loadedBody?.type === type) return state.loadedBody;
+  return bodyFromText.get(type)?.($("body").value) ?? { type: "empty" };
+}
 async function requestSpec(revision) {
-  const type = $("body-type").value, text = $("body").value;
-  let body = { type: "empty" };
-  if (type === "json") body = { type, value: JSON.parse(text) };
-  if (type === "text") body = { type, text, content_type: "text/plain" };
-  if (type === "form") body = { type, entries: state.loadedForm ?? pairs(text, "=") };
-  if (type === "binary") body = { type, data: text, content_type: "application/octet-stream" };
   return {
     method: $("method").value,
     url: $("url").value,
     headers: pairs($("headers").value, ":"),
     query: state.loadedQuery ?? pairs($("params").value, "="),
-    body,
+    body: requestBody(),
     auth: await authentication(revision),
   };
 }
@@ -98,13 +125,13 @@ function cancelRun() {
 async function send(event) {
   event.preventDefault();
   if (state.pending) return;
+  clearResponse();
   let checks;
   try { checks = ThorCollections.parseResponseChecks($("response-checks").value); }
   catch (error) { message(`${error.message} No request was sent.`, true); return; }
   const run = { operation: null };
   state.pending = run;
   const revision = state.revision;
-  clearResponse();
   $("send").disabled = true;
   $("response-summary").textContent = "Sending…";
   message("Sending request…");
@@ -128,25 +155,36 @@ async function send(event) {
 }
 async function projects(selected) {
   const values = await call({ command: "project_list" });
+  $("requests").replaceChildren();
   $("project").replaceChildren(new Option("Select a project", ""));
   for (const project of values) $("project").add(new Option(project.name, project.id));
   if (selected) $("project").value = selected;
   else if (values.length) $("project").value = values[0].id;
+  renderProjectNotice();
   await requests();
 }
 async function requests() {
   const revision = ++listRevision;
-  $("requests").replaceChildren();
-  if (!$("project").value) { $("requests").textContent = "Create a project to keep requests."; return; }
-  const values = await call({ command: "request_list", project: $("project").value });
+  const project = $("project").value;
+  if (!project) { $("requests").textContent = "Create a project to keep requests."; return; }
+  const values = await call({ command: "request_list", project }).catch(error => {
+    if (revision === listRevision) throw error;
+  });
   if (revision !== listRevision) return;
-  if (!values.length) $("requests").textContent = "Save your first request here.";
-  for (const item of values) {
+  const buttons = document.createDocumentFragment();
+  values.forEach(item => {
     const button = document.createElement("button");
     button.type = "button"; button.textContent = item.title; button.title = item.title;
+    button.dataset.requestId = item.id;
     button.setAttribute("aria-current", String(state.document?.id === item.id));
     button.addEventListener("click", () => openRequest(item.id));
-    $("requests").append(button);
+    buttons.append(button);
+  });
+  $("requests").replaceChildren(values.length ? buttons : "Save your first request here.");
+}
+function updateCurrentRequest() {
+  for (const button of $("requests").querySelectorAll("[data-request-id]")) {
+    button.setAttribute("aria-current", String(button.dataset.requestId === state.document?.id));
   }
 }
 function setOpeningRequest(opening) {
@@ -154,34 +192,45 @@ function setOpeningRequest(opening) {
   $("request-save-line").inert = opening;
 }
 async function openRequest(id) {
-  resetRequest({ keepVariables: true });
+  const project = $("project").value;
+  const projectLabel = projectName(project);
+  clearProjectNotice(project);
+  const opening = Symbol();
+  latestOpen = opening;
   setOpeningRequest(true);
   message("Opening saved request…");
-  const revision = state.revision;
   let item;
   try { item = await call({ command: "request_open", id }); }
   catch (error) {
-    if (revision === state.revision) message(error.message, true);
+    if (latestOpen === opening) {
+      latestOpen = null;
+      setOpeningRequest(false);
+      message(error.message, true);
+    }
     return;
-  } finally {
-    if (revision === state.revision) setOpeningRequest(false);
   }
-  if (revision !== state.revision) return;
+  if (latestOpen !== opening) return;
+  resetRequest({ keepVariables: true });
+  latestOpen = opening;
   state.document = item; state.auth = item.request.auth;
+  updateCurrentRequest();
   $("method").value = item.request.method; $("url").value = item.request.url; $("request-title").value = item.title;
   $("response-checks").value = JSON.stringify(item.checks ?? {}, null, 2);
   $("headers").value = item.request.headers.map(header => `${header.name}: ${header.value}`).join("\n");
   state.loadedQuery = item.request.query;
   $("params").value = state.loadedQuery.map(entry => `${entry.name}=${entry.value}`).join("\n");
   const body = item.request.body;
-  state.loadedForm = body.type === "form" ? body.entries : null;
+  state.loadedBody = body;
   $("body-type").value = body.type; $("body").disabled = body.type === "empty";
   $("body").value = body.type === "json" ? JSON.stringify(body.value, null, 2) : body.type === "form" ? body.entries.map(entry => `${entry.name}=${entry.value}`).join("\n") : body.text || body.data || "";
   $("auth-type").value = state.auth.type === "bearer" ? "bearer" : "none"; $("token").value = ""; $("token").disabled = $("auth-type").value === "none";
   $("auth-status").textContent = state.auth.type === "bearer" ? "Saved credential reference selected. Enter a token to replace it." : "No saved authentication.";
   $("dirty").textContent = "Saved"; $("save-status").textContent = "";
   message("Saved request opened.");
-  await requests().catch(error => { if (revision === state.revision) message(error.message, true); });
+  projectNotice(project, `Opened “${item.title}” from project “${projectLabel}”.`);
+  await requests().catch(error => {
+    projectNotice(project, `Opened “${item.title}” from project “${projectLabel}”, but the saved requests list could not be refreshed. ${error.message}`, true);
+  });
 }
 $("request-form").addEventListener("submit", send);
 $("cancel").addEventListener("click", () => {
@@ -189,40 +238,66 @@ $("cancel").addEventListener("click", () => {
   $("response-summary").textContent = "Request cancelled";
   message("Request cancelled.");
 });
-$("project").addEventListener("change", () => { resetRequest({ keepVariables: true }); requests().catch(error => message(error.message, true)); });
+$("project").addEventListener("change", () => {
+  $("requests").replaceChildren();
+  renderProjectNotice();
+  resetRequest({ keepVariables: true });
+  const project = $("project").value;
+  requests().catch(error => {
+    projectNotice(project, `Could not load saved requests for project “${projectName(project)}”. ${error.message}`, true);
+  });
+});
 $("project-form").addEventListener("submit", async event => {
   event.preventDefault();
   try { const project = await call({ command: "project_create", name: $("project-name").value }); $("project-name").value = ""; resetRequest({ keepVariables: true }); await projects(project.id); }
   catch (error) { message(error.message, true); }
 });
+function acknowledgeSave(result, submittedDraft) {
+  state.document = result;
+  updateCurrentRequest();
+  if (submittedDraft === draftRevision) {
+    $("dirty").textContent = "Saved";
+    $("save-status").textContent = "Saved to project";
+  } else {
+    $("save-status").textContent = "Earlier edits saved. Save again to keep your current changes.";
+  }
+}
 $("save").addEventListener("click", async () => {
   $("save").disabled = true;
   const revision = state.revision;
   const submittedDraft = draftRevision;
+  const project = $("project").value;
+  const projectLabel = projectName(project);
+  const title = $("request-title").value;
   try {
-    if (!$("project").value) throw new Error("Create or select a project first");
-    if (!$("request-title").value.trim()) throw new Error("Name this request before saving");
+    if (!project) throw new Error("Create or select a project first");
+    if (!title.trim()) throw new Error("Name this request before saving");
     const checks = ThorCollections.parseResponseChecks($("response-checks").value);
-    const command = { command: "request_save", project: $("project").value, title: $("request-title").value, checks, request: await requestSpec(revision) };
-    if (revision !== state.revision) return;
-    if (state.document) { command.id = state.document.id; command.revision = state.document.revision; }
-    const result = await call(command);
-    if (revision !== state.revision) return;
-    state.document = result;
-    if (submittedDraft === draftRevision) {
-      $("dirty").textContent = "Saved";
-      $("save-status").textContent = "Saved to project";
-    } else {
-      $("save-status").textContent = "Earlier edits saved. Save again to keep your current changes.";
+    const command = { command: "request_save", project, title, checks, request: await requestSpec(revision) };
+    if (revision !== state.revision) {
+      projectNotice(project, `Request “${title}” was not saved to project “${projectLabel}” because its draft changed before saving.`, true);
+      return;
     }
-    await requests();
-  } catch (error) { if (revision === state.revision) message(error.message, true); }
+    if (state.document) { command.id = state.document.id; command.revision = state.document.revision; }
+    projectNotices.delete(project);
+    renderProjectNotice();
+    const result = await call(command);
+    if (revision === state.revision) acknowledgeSave(result, submittedDraft);
+    projectNotice(project, `Saved “${title}” to project “${projectLabel}”.`);
+    if (command.project === $("project").value) await requests().catch(error => {
+      projectNotice(project, `Saved “${title}” to project “${projectLabel}”, but the saved requests list could not be refreshed. ${error.message}`, true);
+    });
+  } catch (error) {
+    if (revision === state.revision) message(error.message, true);
+    else projectNotice(project, `Could not save “${title}” to project “${projectLabel}”. ${error.message}`, true);
+  }
   finally { $("save").disabled = false; }
 });
 function resetRequest({ keepVariables = false } = {}) {
+  latestOpen = null;
   state.revision += 1;
   state.loadedQuery = null;
-  state.loadedForm = null;
+  state.loadedBody = null;
   setOpeningRequest(false);
   cancelRun();
   clearResponse();
@@ -230,7 +305,7 @@ function resetRequest({ keepVariables = false } = {}) {
   state.document = null; state.auth = { type: "none" }; $("request-form").reset(); $("method").value = "GET"; $("variables").value = runVariables;
   $("token").disabled = true; $("body").disabled = true; $("request-title").value = ""; $("dirty").textContent = "Unsaved"; $("save-status").textContent = "";
   $("auth-status").textContent = "Temporary tokens remain in memory for this session.";
-  for (const button of $("requests").querySelectorAll("[aria-current]")) button.setAttribute("aria-current", "false");
+  updateCurrentRequest();
 }
 $("new-request").addEventListener("click", () => {
   resetRequest();
@@ -245,7 +320,7 @@ function markDraftEdited() {
 }
 $("request-form").addEventListener("input", event => {
   if (event.target === $("params")) state.loadedQuery = null;
-  if (event.target === $("body")) state.loadedForm = null;
+  if (event.target === $("body")) state.loadedBody = null;
   if (event.target !== $("variables")) markDraftEdited();
 });
 $("request-title").addEventListener("input", markDraftEdited);
@@ -303,38 +378,49 @@ setProjectDisclosure();
 projects().catch(error => message(error.message, true));
 
 
+async function refreshImportedRequests(project) {
+  if ($("project").value !== project) return "";
+  try {
+    await requests();
+    return "";
+  } catch (error) {
+    return ` The saved requests list could not be refreshed. ${error.message}`;
+  }
+}
+
 $("collection-file").addEventListener("change", async event => {
   const input = event.target;
   const file = input.files?.[0];
   input.value = "";
   if (!file) return;
   input.disabled = true;
+  let project = $("project").value;
+  let projectLabel = projectName(project);
   try {
-    const project = $("project").value;
     if (!project) throw new Error("Select or create a project before importing.");
-    const projectName = $("project").selectedOptions[0].textContent;
+    projectLabel = projectName(project);
     if (file.size > 2 * 1024 * 1024) throw new Error("Collection files must be at most 2 MiB.");
     const imported = ThorCollections.parseCollection(JSON.parse(await file.text()));
     if (!imported.requests.length) throw new Error("This collection contains no supported HTTP requests.");
     for (const [index, item] of imported.requests.entries()) {
       try { await call({ command: "request_save", project, title: item.title, request: item.request }); }
       catch (error) {
-        let refreshMessage = "";
-        if (index && $("project").value === project) {
-          try { await requests(); }
-          catch { refreshMessage = " The saved requests list could not be refreshed."; }
-        }
+        const refreshMessage = index ? await refreshImportedRequests(project) : "";
         const saved = index ? `Saved the first ${index}` : "Saved 0";
         const failed = `Request ${index + 1} (“${item.title}”) could not be saved. ${error.message}`;
         const retry = index ? ` To retry, import requests starting at ${index + 1}.` : "";
-        message(`${saved} of ${imported.requests.length} requests in ${projectName}. ${failed}${retry}${refreshMessage}`, true);
+        projectNotice(project, `${saved} of ${imported.requests.length} requests in project “${projectLabel}”. ${failed}${retry}${refreshMessage}`, true);
         return;
       }
     }
-    if ($("project").value === project) await requests();
-    const destination = $("project").value === project ? "" : ` into ${projectName}`;
-    message(`Imported ${imported.requests.length} requests from ${imported.name}${destination}. No requests were sent.`);
-  } catch (error) { message(error.message, true); }
+    const refreshMessage = await refreshImportedRequests(project);
+    const count = imported.requests.length;
+    const summary = `Imported ${count} ${count === 1 ? "request" : "requests"} from ${imported.name} into project “${projectLabel}”.`;
+    projectNotice(project, `${summary} No requests were sent.${refreshMessage}`, Boolean(refreshMessage));
+  } catch (error) {
+    if (project) projectNotice(project, `Import into project “${projectLabel}” failed. ${error.message}`, true);
+    else message(error.message, true);
+  }
   finally { input.disabled = false; }
 });
 $("export-collection").addEventListener("click", async () => {

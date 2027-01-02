@@ -29,3 +29,4 @@ input::placeholder,textarea::placeholder{color:var(--muted);opacity:1}
 @media (max-width: 600px) {
   .api-layout aside { padding-block: 10px; }
 }
+#project-notice{white-space:pre-wrap}#project-notice[data-error=true]{color:var(--error)}

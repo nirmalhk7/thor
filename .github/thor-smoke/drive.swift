@@ -333,8 +333,26 @@ check("PR-36-bookmarks-and-API") {
     }
     try toolbox("replay request", "API workspace", clickChoice: true, accessibleChoice: "API workspace — Request editor")
     _ = try waitForControl("Request URL")
+    try clickControl("New project name", visibleText: "New project name")
+    try paste("PR-86 native recovery fixture")
+    try clickControl("Create", visibleText: "Create")
+    let requestURL = "http://127.0.0.1:64791/response.json"
     try clickControl("Request URL", visibleText: "https://api.example.com/resource")
-    try paste("http://127.0.0.1:64791/response.json")
+    try paste(requestURL)
+    try clickControl("Request name", visibleText: "Request name")
+    try paste("PR-86 saved fixture")
+    try clickControl("Save request", visibleText: "Save request")
+    _ = try matches("Saved to project")
+    try clickControl("New request", visibleText: "New request")
+    _ = try waitForControl("PR-86 saved fixture")
+    try clickControl("PR-86 saved fixture", visibleText: "PR-86 saved fixture")
+    _ = try matches("Opened “PR-86 saved fixture” from project “PR-86 native recovery fixture”.")
+    let urlField = try waitForControl("Request URL")
+    let reopenedURL: String? = attribute(urlField, "AXValue")
+    guard reopenedURL == requestURL else {
+        throw SmokeError("Native saved request reopened with URL \(reopenedURL ?? "<missing>")")
+    }
+    try clickControl("Request URL", visibleText: "https://api.example.com/resource")
     try key(36, .maskCommand)
     try waitForAccessibleText("Request completed.")
     try clickText("Copy body", exact: true)
