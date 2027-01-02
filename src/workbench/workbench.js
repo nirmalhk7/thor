@@ -143,14 +143,15 @@ async function projects(selected) {
   else if (values.length) $("project").value = values[0].id;
   await requests();
 }
-async function requests() {
+async function requests(onFailure = error => { throw error; }) {
   const revision = ++listRevision;
   const project = $("project").value;
   if (!project) { $("requests").textContent = "Create a project to keep requests."; return; }
   const values = await call({ command: "request_list", project }).catch(error => {
-    if (revision === listRevision) throw error;
+    if (revision !== listRevision) return null;
+    return onFailure(error);
   });
-  if (revision !== listRevision) return;
+  if (revision !== listRevision || values === null) return;
   const buttons = document.createDocumentFragment();
   values.forEach(item => {
     const button = document.createElement("button");
@@ -247,16 +248,10 @@ $("save").addEventListener("click", async () => {
     if (state.document) { command.id = state.document.id; command.revision = state.document.revision; }
     const result = await call(command);
     if (revision === state.revision) acknowledgeSave(result, submittedDraft);
-    if (command.project === $("project").value) {
-      try {
-        await requests();
-      } catch (error) {
-        if (command.project === $("project").value) {
-          const saved = submittedDraft === draftRevision ? "Request saved" : "Earlier request saved";
-          message(`${saved}, but the saved requests list could not be refreshed. ${error.message}`, true);
-        }
-      }
-    }
+    if (command.project === $("project").value) await requests(error => {
+      message(`Request saved, but the saved requests list could not be refreshed. ${error.message}`, true);
+      return null;
+    });
   } catch (error) { if (revision === state.revision) message(error.message, true); }
   finally { $("save").disabled = false; }
 });
