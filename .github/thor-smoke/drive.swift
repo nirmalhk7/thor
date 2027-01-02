@@ -346,7 +346,7 @@ check("PR-36-bookmarks-and-API") {
     try clickControl("New request", visibleText: "New request")
     _ = try waitForControl("PR-86 saved fixture")
     try clickControl("PR-86 saved fixture", visibleText: "PR-86 saved fixture")
-    _ = try matches("Saved request opened.")
+    _ = try matches("Opened “PR-86 saved fixture” from project “PR-86 native recovery fixture”.")
     let urlField = try waitForControl("Request URL")
     let reopenedURL: String? = attribute(urlField, "AXValue")
     guard reopenedURL == requestURL else {

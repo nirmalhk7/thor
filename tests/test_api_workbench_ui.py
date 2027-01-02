@@ -182,7 +182,7 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.expect(saved).to_have_attribute("aria-current", "true", timeout=1200)
         saved.click()
         self.expect(self.page.locator("#message")).to_have_text("Saved request opened.")
-        self.expect(self.page.locator("#project-notice")).to_be_hidden()
+        self.expect(self.page.locator("#project-notice")).to_contain_text("Opened “First” from project “Fixture”")
         self.expect(self.page.get_by_label("Request URL")).to_have_value("http://localhost/0")
 
     def test_late_save_refresh_failure_keeps_rows_and_reports_without_replacing_new_draft(self):

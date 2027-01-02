@@ -227,6 +227,7 @@ async function openRequest(id) {
   $("auth-status").textContent = state.auth.type === "bearer" ? "Saved credential reference selected. Enter a token to replace it." : "No saved authentication.";
   $("dirty").textContent = "Saved"; $("save-status").textContent = "";
   message("Saved request opened.");
+  projectNotice(project, `Opened “${item.title}” from project “${projectLabel}”.`);
   await requests().catch(error => {
     projectNotice(project, `Opened “${item.title}” from project “${projectLabel}”, but the saved requests list could not be refreshed. ${error.message}`, true);
   });
