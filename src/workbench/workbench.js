@@ -2,8 +2,8 @@
 const $ = id => document.getElementById(id);
 const state = {
   document: null, auth: { type: "none" }, response: null, pending: null, revision: 0,
-  // Textarea line formats cannot represent every imported query or form pair.
-  loadedQuery: null, loadedForm: null,
+  // Textareas normalize line endings and cannot represent every imported pair.
+  loadedQuery: null, loadedBody: null,
 };
 let listRevision = 0;
 let draftRevision = 0;
@@ -14,7 +14,9 @@ function query(command) {
     rejectQuery = reject;
     if (typeof window.cefQuery !== "function") { reject(new Error("Thor tool connection unavailable. Reopen this tool in Thor.")); return; }
     id = window.cefQuery({ request: JSON.stringify(command), onSuccess: text => {
-      try { resolve(JSON.parse(text)); } catch { reject(new Error("Invalid tool response")); }
+      const parse = command.command === "request_open" ? ThorCollections.parseRequestJson : JSON.parse;
+      try { resolve(parse(text)); }
+      catch (error) { reject(error instanceof SyntaxError ? new Error("Invalid tool response") : error); }
     }, onFailure: (_code, message) => reject(new Error(message)) });
   });
   return { promise, cancel: () => {
@@ -43,19 +45,24 @@ async function authentication(revision) {
   if (state.auth.type !== "bearer") throw new Error("Enter a bearer token before sending or saving");
   return state.auth;
 }
+const bodyFromText = new Map([
+  ["json", text => ({ type: "json", value: ThorCollections.parseRequestJson(text) })],
+  ["text", text => ({ type: "text", text, content_type: "text/plain" })],
+  ["form", text => ({ type: "form", entries: pairs(text, "=") })],
+  ["binary", text => ({ type: "binary", data: text, content_type: "application/octet-stream" })],
+]);
+function requestBody() {
+  const type = $("body-type").value;
+  if (state.loadedBody?.type === type) return state.loadedBody;
+  return bodyFromText.get(type)?.($("body").value) ?? { type: "empty" };
+}
 async function requestSpec(revision) {
-  const type = $("body-type").value, text = $("body").value;
-  let body = { type: "empty" };
-  if (type === "json") body = { type, value: JSON.parse(text) };
-  if (type === "text") body = { type, text, content_type: "text/plain" };
-  if (type === "form") body = { type, entries: state.loadedForm ?? pairs(text, "=") };
-  if (type === "binary") body = { type, data: text, content_type: "application/octet-stream" };
   return {
     method: $("method").value,
     url: $("url").value,
     headers: pairs($("headers").value, ":"),
     query: state.loadedQuery ?? pairs($("params").value, "="),
-    body,
+    body: requestBody(),
     auth: await authentication(revision),
   };
 }
@@ -190,7 +197,7 @@ async function openRequest(id) {
   state.loadedQuery = item.request.query;
   $("params").value = state.loadedQuery.map(entry => `${entry.name}=${entry.value}`).join("\n");
   const body = item.request.body;
-  state.loadedForm = body.type === "form" ? body.entries : null;
+  state.loadedBody = body;
   $("body-type").value = body.type; $("body").disabled = body.type === "empty";
   $("body").value = body.type === "json" ? JSON.stringify(body.value, null, 2) : body.type === "form" ? body.entries.map(entry => `${entry.name}=${entry.value}`).join("\n") : body.text || body.data || "";
   $("auth-type").value = state.auth.type === "bearer" ? "bearer" : "none"; $("token").value = ""; $("token").disabled = $("auth-type").value === "none";
@@ -240,7 +247,16 @@ $("save").addEventListener("click", async () => {
     if (state.document) { command.id = state.document.id; command.revision = state.document.revision; }
     const result = await call(command);
     if (revision === state.revision) acknowledgeSave(result, submittedDraft);
-    if (command.project === $("project").value) await requests();
+    if (command.project === $("project").value) {
+      try {
+        await requests();
+      } catch (error) {
+        if (command.project === $("project").value) {
+          const saved = submittedDraft === draftRevision ? "Request saved" : "Earlier request saved";
+          message(`${saved}, but the saved requests list could not be refreshed. ${error.message}`, true);
+        }
+      }
+    }
   } catch (error) { if (revision === state.revision) message(error.message, true); }
   finally { $("save").disabled = false; }
 });
@@ -248,7 +264,7 @@ function resetRequest({ keepVariables = false } = {}) {
   latestOpen = null;
   state.revision += 1;
   state.loadedQuery = null;
-  state.loadedForm = null;
+  state.loadedBody = null;
   setOpeningRequest(false);
   cancelRun();
   clearResponse();
@@ -271,7 +287,7 @@ function markDraftEdited() {
 }
 $("request-form").addEventListener("input", event => {
   if (event.target === $("params")) state.loadedQuery = null;
-  if (event.target === $("body")) state.loadedForm = null;
+  if (event.target === $("body")) state.loadedBody = null;
   if (event.target !== $("variables")) markDraftEdited();
 });
 $("request-title").addEventListener("input", markDraftEdited);

@@ -168,6 +168,47 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.expect(self.page.locator("#message")).to_have_text("Saved request opened.")
         self.expect(self.page.get_by_label("Request URL")).to_have_value("http://localhost/0")
 
+    def test_late_save_refresh_failure_keeps_rows_and_reports_without_replacing_new_draft(self):
+        self.import_collection("Existing")
+        existing = self.page.locator("#requests").get_by_role("button", name="Existing")
+        self.expect(existing).to_be_visible()
+        self.page.get_by_label("Request URL").fill("http://localhost/late-save")
+        self.page.get_by_label("Request name").fill("Late save")
+        self.page.evaluate("""() => {
+            const original = window.cefQuery;
+            window.cefQuery = options => {
+                const command = JSON.parse(options.request);
+                if (command.command === "request_save") {
+                    window.finishLateSave = () => {
+                        const saved = {...command, id:"r2", revision:1};
+                        localStorage.setItem("fixture-request-late", JSON.stringify(saved));
+                        options.onSuccess(JSON.stringify(saved));
+                    };
+                    return;
+                }
+                if (command.command === "request_list") {
+                    window.cefQuery = original;
+                    return options.onFailure(500, "List temporarily unavailable.");
+                }
+                return original(options);
+            };
+        }""")
+        self.page.get_by_role("button", name="Save request").click()
+        self.page.wait_for_function("typeof window.finishLateSave === 'function'")
+        self.page.get_by_role("button", name="New request").click()
+        url = self.page.get_by_label("Request URL")
+        title = self.page.get_by_label("Request name")
+        url.fill("http://localhost/newer-draft")
+        title.fill("Newer draft")
+        self.page.evaluate("window.finishLateSave()")
+        message = self.page.locator("#message")
+        self.expect(message).to_have_attribute("data-error", "true", timeout=1500)
+        self.expect(message).to_contain_text("List temporarily unavailable.")
+        self.expect(existing).to_be_visible()
+        self.expect(url).to_have_value("http://localhost/newer-draft")
+        self.expect(title).to_have_value("Newer draft")
+        self.expect(self.page.locator("#dirty")).to_have_text("Unsaved changes")
+
     def test_old_list_failure_does_not_overwrite_the_current_project(self):
         self.import_collection("First")
         saved = self.page.locator("#requests").get_by_role("button", name="First")
@@ -218,6 +259,63 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.page.reload()
         self.page.get_by_role("button", name="Retry fixture").click()
         self.expect(url).to_have_value("http://localhost/draft")
+
+    def test_title_only_save_preserves_imported_text_body_after_a_failed_write(self):
+        raw = "Café\r\n東京\r👩🏽‍💻\n"
+        self.upload_collection([{
+            "name": "Imported text",
+            "request": {
+                "method": "POST", "url": "http://localhost/fixture",
+                "body": {"mode": "raw", "raw": raw},
+            },
+        }])
+        self.page.get_by_role("button", name="Imported text").click()
+        title = self.page.get_by_label("Request name")
+        self.expect(title).to_have_value("Imported text")
+        title.fill("Renamed text")
+        self.delay_saves()
+        save = self.page.get_by_role("button", name="Save request")
+        save.click()
+        self.page.evaluate("window.saves[0].fail()")
+        self.expect(self.page.locator("#message")).to_contain_text("Fixture write failed")
+        self.expect(self.page.locator("#dirty")).to_have_text("Unsaved changes")
+        stored_body = 'JSON.parse(localStorage.getItem("fixture-request")).request.body.text'
+        self.assertEqual(self.page.evaluate(stored_body), raw)
+        save.click()
+        self.page.evaluate("window.saves[1].finish()")
+        self.expect(self.page.locator("#save-status")).to_have_text("Saved to project")
+        self.assertEqual(self.page.evaluate(stored_body), raw)
+
+        self.page.reload()
+        self.page.get_by_role("button", name="Renamed text").click()
+        self.expect(title).to_have_value("Renamed text")
+        self.page.get_by_role("tab", name="Body").click()
+        self.page.get_by_label("Request body").fill("Edited\n東京")
+        save.click()
+        self.expect(self.page.locator("#save-status")).to_have_text("Saved to project")
+        self.assertEqual(self.page.evaluate(stored_body), "Edited\n東京")
+
+    def test_rejects_json_body_numbers_that_would_change_on_save(self):
+        self.page.get_by_label("Request URL").fill("http://localhost/fixture")
+        self.page.get_by_label("Request name").fill("Order")
+        self.page.get_by_role("tab", name="Body").click()
+        self.page.get_by_label("Body format").select_option("json")
+        body = self.page.get_by_label("Request body")
+        save = self.page.get_by_role("button", name="Save request")
+        for value in ("9007199254740993", "9007199254740991.1", "1e-400"):
+            original = '{"order":' + value + '}'
+            body.fill(original)
+            save.click()
+            self.expect(self.page.locator("#message")).to_contain_text("without losing precision", timeout=1500)
+            self.expect(body).to_have_value(original)
+            self.assertIsNone(self.page.evaluate('localStorage.getItem("fixture-request")'))
+        body.fill('{"quoted":"9007199254740993","safe":9007199254740991,"decimal":1.20e-1}')
+        save.click()
+        self.expect(self.page.locator("#save-status")).to_have_text("Saved to project")
+        self.assertEqual(
+            self.page.evaluate('JSON.parse(localStorage.getItem("fixture-request")).request.body.value'),
+            {"quoted": "9007199254740993", "safe": 9007199254740991, "decimal": 0.12},
+        )
 
     def test_collection_import_rejects_whitespace_title_before_writing(self):
         self.import_collection("First", "   ")
@@ -444,7 +542,8 @@ class ApiWorkbenchUiTests(unittest.TestCase):
                     localStorage.setItem("fixture-request", JSON.stringify(saved));
                     options.onSuccess(JSON.stringify(saved));
                 }});
-                window.saves.push({command, finish});
+                const fail = () => options.onFailure(500, "Fixture write failed.");
+                window.saves.push({command, finish, fail});
             };
         }""")
 
