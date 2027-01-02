@@ -1,6 +1,24 @@
 "use strict";
 const POSTMAN_SCHEMA = "https://schema.getpostman.com/json/collection/v2.1.0/collection.json";
 const SECRET_NAME = /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key|.*api[_-]?key.*|.*token.*|.*secret.*|.*password.*)$/i;
+function decimalValue(token) {
+  const [, sign, whole, fraction = "", exponent = "0"] =
+    /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(token);
+  const digits = (whole + fraction).replace(/^0+/, "");
+  const significant = digits.replace(/0+$/, "");
+  if (!significant) return sign + "0";
+  const scale = Number(exponent) - fraction.length + digits.length - significant.length;
+  return sign + significant + "e" + scale;
+}
+function parseRequestJson(text) {
+  return JSON.parse(text, (_key, value, context) => {
+    if (typeof value === "number" &&
+        (!Number.isFinite(value) || decimalValue(context.source) !== decimalValue(String(value)))) {
+      throw new Error("JSON contains a number Thor cannot represent without losing precision. Use a quoted string if the API accepts one.");
+    }
+    return value;
+  });
+}
 function parseTemplateUrl(raw, mask) {
   const address = raw.trim();
   const base = address.match(/^\{\{[^}]+\}\}(?=[/?#]|$)/)?.[0];
@@ -27,13 +45,14 @@ function pairsFromUrl(url) {
   if (typeof raw !== "string" || !raw.trim()) throw new Error("Collection request is missing a URL.");
   try { parseTemplateUrl(raw, value => value.replace(/\{\{[^}]+\}\}/g, "thor-placeholder")); }
   catch { throw new Error("Collection request has an invalid URL."); }
-  const hash = raw.indexOf("#");
-  const address = hash < 0 ? raw : raw.slice(0, hash);
+  const fragmentStart = raw.indexOf("#");
+  const addressEnd = fragmentStart < 0 ? raw.length : fragmentStart;
+  const address = raw.slice(0, addressEnd);
   const queryStart = address.indexOf("?");
   const query = typeof url === "object" && Array.isArray(url.query)
     ? url.query.filter(x => !x.disabled).map(x => ({ name: String(x.key), value: String(x.value ?? "") }))
     : queryStart < 0 ? [] : [...new URLSearchParams(address.slice(queryStart + 1))].map(([name, value]) => ({name, value}));
-  return { url: (queryStart < 0 ? address : address.slice(0, queryStart)) + (hash < 0 ? "" : raw.slice(hash)), query };
+  return { url: (queryStart < 0 ? address : address.slice(0, queryStart)) + raw.slice(addressEnd), query };
 }
 function parseCollection(collection) {
   if (collection?.info?.schema !== POSTMAN_SCHEMA) throw new Error("Import a Postman Collection v2.1 JSON file.");
@@ -55,14 +74,15 @@ function parseCollection(collection) {
           if (Array.isArray(values) && values.some(x=>SECRET_NAME.test(x.key||"")&&!/^\{\{[^}]+\}\}$/.test(x.value||""))) throw new Error("Replace literal credentials with {{variable}} references before importing.");
         }
         const body=request.body;
+        const mode=body?.mode;
         let normalizedBody={type:"empty"};
-        if(body?.mode==="raw"&&typeof body.raw==="string"){
+        if(mode==="raw"&&typeof body.raw==="string"){
           const json=(body.options?.raw?.language==="json");
           const contentType = headers.find(header => header.name.toLowerCase() === "content-type")?.value;
-          normalizedBody=json?{type:"json",value:JSON.parse(body.raw)}:{type:"text",text:body.raw,content_type:contentType ?? "text/plain"};
-        } else if(body&&body.mode==="urlencoded") normalizedBody={type:"form",entries:(body.urlencoded||[]).filter(x=>!x.disabled).map(x=>({name:String(x.key),value:String(x.value??"")}))};
-        else if(body&&body.mode&&body.mode!=="none") throw new Error(`Unsupported request body mode: ${body.mode}`);
-        const checkBody=(value)=>{if(Array.isArray(value))return value.some(checkBody);if(value&&typeof value==="object")return Object.entries(value).some(([key,item])=>containsLiteralSecret(key,String(item??""))||checkBody(item));return false;};
+          normalizedBody=json?{type:"json",value:parseRequestJson(body.raw)}:{type:"text",text:body.raw,content_type:contentType ?? "text/plain"};
+        } else if(mode==="urlencoded") normalizedBody={type:"form",entries:(body.urlencoded||[]).filter(x=>!x.disabled).map(x=>({name:String(x.key),value:String(x.value??"")}))};
+        else if(mode&&mode!=="none") throw new Error(`Unsupported request body mode: ${mode}`);
+        const checkBody=(value)=>{if(Array.isArray(value))return value.some(checkBody);if(isObject(value))return Object.entries(value).some(([key,item])=>containsLiteralSecret(key,String(item??""))||checkBody(item));return false;};
         if(checkBody(normalizedBody)) throw new Error("Replace literal credentials with {{variable}} references before importing.");
         const title = [...prefix, item.name || "Request"].filter(Boolean).join(" / ")
           .replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
@@ -76,7 +96,7 @@ function parseCollection(collection) {
   return {name:String(collection.info.name||"Imported collection").slice(0,160),requests};
 }
 function redactPair(pair){return {name:pair.name,value:SECRET_NAME.test(pair.name)?"{{redacted_secret}}":pair.value};}
-function redactJson(value){if(Array.isArray(value))return value.map(redactJson);if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,SECRET_NAME.test(key)?"{{redacted_secret}}":redactJson(item)]));return value;}
+function redactJson(value){if(Array.isArray(value))return value.map(redactJson);if(isObject(value))return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,SECRET_NAME.test(key)?"{{redacted_secret}}":redactJson(item)]));return value;}
 function exportUrl(request) {
   const query = request.query ?? [];
   const original = [request.url, ...query.flatMap(({ name, value }) => [name, value])];
@@ -199,6 +219,6 @@ function parseEnvironment(environment){
 function exportEnvironment(name,values){
  return {id:"thor-local-environment",name:String(name||"Thor environment").slice(0,120),values:Object.entries(values).map(([key,value])=>({key,value:SECRET_NAME.test(key)?"":String(value),enabled:true,type:SECRET_NAME.test(key)?"secret":"default"})),_postman_variable_scope:"environment",_postman_exported_using:"Thor"};
 }
-const api={parseCollection,exportCollection,parseEnvironment,exportEnvironment,parseResponseChecks,evaluateResponseChecks,POSTMAN_SCHEMA};
+const api={parseCollection,exportCollection,parseEnvironment,exportEnvironment,parseRequestJson,parseResponseChecks,evaluateResponseChecks,POSTMAN_SCHEMA};
 if(typeof module!=="undefined") module.exports=api;
 if(typeof window!=="undefined") window.ThorCollections=api;

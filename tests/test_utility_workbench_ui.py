@@ -334,6 +334,34 @@ class UtilityWorkbenchUiTests(unittest.TestCase):
         self.expect(status).to_have_text("Complete", timeout=1000)
         self.assertEqual(result.text_content(), sample)
 
+    def test_unicode_rejects_an_oversized_clipboard_result_without_truncation(self):
+        self.select("unicode")
+        self.page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.origin)
+        field = self.page.get_by_label("Text or Unicode code points")
+        run = self.page.get_by_role("button", name="Run", exact=True)
+        copy = self.page.get_by_role("button", name="Copy result")
+        status = self.page.locator("#utility-status")
+        output = self.page.locator("#utility-result")
+        field.fill("🚀" * 40000)
+        run.click()
+        self.expect(status).to_have_text("Complete")
+        self.assertTrue(output.text_content() == ("U+1F680 " * 40000).rstrip())
+        copy.click()
+        self.expect(status).to_have_text("Copied")
+        self.page.get_by_label("Operation").select_option("Decode")
+        field.clear()
+        field.press("ControlOrMeta+V")
+        run.click()
+        self.expect(status).to_contain_text("exceeds the 256 Ki character limit", timeout=1500)
+        self.assertEqual(len(field.input_value()), 319999)
+        self.expect(output).to_be_empty()
+        self.expect(copy).to_be_disabled()
+
+        self.paste(field, ("U+1F680 " * 32768).rstrip())
+        run.click()
+        self.expect(status).to_have_text("Complete")
+        self.assertTrue(output.text_content() == "🚀" * 32768)
+
     def test_encoding_network_and_crypto_vectors(self):
         sample = "Order ✓ — 東京 🚀"
         for tool in ("base64", "binary", "unicode", "entities", "url-encoding"):

@@ -55,7 +55,7 @@
       assert(cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff), "A code point is outside the Unicode scalar range.");
       return String.fromCodePoint(cp);
     }).join("");
-  });
+  }, { inputLimit: () => inputLimit });
 
   add("radix", [field("input", "Integer", "deadbeef"), field("from", "Input base", "16"), field("to", "Output base", "10")],
     ({ input, from, to }) => {
