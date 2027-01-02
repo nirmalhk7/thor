@@ -7,6 +7,7 @@ const state = {
 };
 let listRevision = 0;
 let draftRevision = 0;
+let messageRevision = 0;
 let latestOpen = null;
 const projectNotices = new Map();
 function query(command) {
@@ -26,7 +27,7 @@ function query(command) {
   } };
 }
 async function call(command) { return query(command).promise; }
-function message(text, error = false) { $("message").textContent = text; $("message").dataset.error = String(error); }
+function message(text, error = false) { messageRevision++; $("message").textContent = text; $("message").dataset.error = String(error); }
 function projectName(id) {
   return Array.from($("project").options).find(option => option.value === id)?.textContent ?? "selected project";
 }
@@ -266,6 +267,7 @@ $("save").addEventListener("click", async () => {
   $("save").disabled = true;
   const revision = state.revision;
   const submittedDraft = draftRevision;
+  const submittedFeedback = `${revision}:${messageRevision}`;
   const project = $("project").value;
   const projectLabel = projectName(project);
   const title = $("request-title").value;
@@ -288,7 +290,7 @@ $("save").addEventListener("click", async () => {
       projectNotice(project, `Saved “${title}” to project “${projectLabel}”, but the saved requests list could not be refreshed. ${error.message}`, true);
     });
   } catch (error) {
-    if (revision === state.revision) message(error.message, true);
+    if (submittedFeedback === `${state.revision}:${messageRevision}`) message(error.message, true);
     else projectNotice(project, `Could not save “${title}” to project “${projectLabel}”. ${error.message}`, true);
   }
   finally { $("save").disabled = false; }

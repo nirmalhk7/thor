@@ -275,6 +275,47 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.expect(self.page.locator("#project-notice")).to_contain_text("Late write")
         self.expect(self.page.locator("#project-notice")).to_contain_text("Fixture write failed.")
 
+    def test_same_draft_late_save_failure_does_not_replace_validation_feedback(self):
+        self.delay_saves()
+        self.page.get_by_label("Request URL").fill("http://localhost/late-write")
+        self.page.get_by_label("Request name").fill("Late write")
+        self.page.get_by_role("button", name="Save request").click()
+        self.page.wait_for_function("window.saves?.length === 1")
+        self.page.get_by_role("tab", name="Checks").click()
+        self.page.get_by_label("Response checks (JSON)").fill("{")
+        self.page.get_by_role("button", name="Send").click()
+        validation_message = self.page.locator("#message").inner_text()
+        self.assertIn("No request was sent.", validation_message)
+
+        self.page.evaluate("window.saves[0].fail()")
+
+        self.expect(self.page.locator("#message")).to_have_text(validation_message)
+        notice = self.page.locator("#project-notice")
+        self.expect(notice).to_have_attribute("data-error", "true", timeout=1500)
+        self.expect(notice).to_contain_text("Late write")
+        self.expect(notice).to_contain_text("Fixture")
+        self.expect(notice).to_contain_text("Fixture write failed.")
+
+    def test_same_draft_late_save_failure_does_not_replace_cancelled_feedback(self):
+        self.delay_saves()
+        self.page.get_by_label("Request URL").fill("http://localhost/late-write")
+        self.page.get_by_label("Request name").fill("Late write")
+        self.page.get_by_role("button", name="Save request").click()
+        self.page.wait_for_function("window.saves?.length === 1")
+        self.page.get_by_role("button", name="Send").click()
+        self.expect(self.page.get_by_role("button", name="Cancel")).to_be_enabled()
+        self.page.get_by_role("button", name="Cancel").click()
+        self.expect(self.page.locator("#message")).to_have_text("Request cancelled.")
+
+        self.page.evaluate("window.saves[0].fail()")
+
+        self.expect(self.page.locator("#message")).to_have_text("Request cancelled.")
+        notice = self.page.locator("#project-notice")
+        self.expect(notice).to_have_attribute("data-error", "true", timeout=1500)
+        self.expect(notice).to_contain_text("Late write")
+        self.expect(notice).to_contain_text("Fixture")
+        self.expect(notice).to_contain_text("Fixture write failed.")
+
     def test_obsolete_refresh_failure_does_not_surface_after_newer_import_refresh(self):
         self.page.get_by_label("Request URL").fill("http://localhost/late-save")
         self.page.get_by_label("Request name").fill("Late save")
