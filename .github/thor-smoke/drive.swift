@@ -627,6 +627,19 @@ check("Toolbox offline utilities") {
     _ = try matches("JSON source", exact: true)
     try toolbox("base64 text and files", "Base64 text and files")
     _ = try matches("VGhvciBmaXh0dXJl", exact: true)
+
+    try toolbox("text statistics", "Text statistics")
+    try clickControl("Input text", visibleText: "Input text", offsetY: 35)
+    try replace("Red blue\nGold")
+    try clickControl("Run", visibleText: "Run", role: "AXButton")
+    _ = try matches("Graphemes: 13")
+    _ = try matches("Lines: 2")
+
+    try toolbox("emoji picker", "Emoji picker")
+    try clickControl("Search by name or emoji", visibleText: "Search by name or emoji", offsetY: 30)
+    try replace("🦊")
+    try clickControl("Run", visibleText: "Run", role: "AXButton")
+    _ = try matches("fox")
 }
 
 check("AI request inspector") {

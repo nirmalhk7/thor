@@ -105,6 +105,12 @@ make check-structure
 
 Live Chromium smoke test is `#[ignore]` (`live_launch_smoke`) — needs Thor-owned browser. DevCC `from_active_tab` requires a live evaluator; without Chromium it must `Err` (never empty-success theater).
 
+## Quality verification
+
+- Compare `qlty smells --all` and `qlty check --all` on the base and candidate commits with the same Qlty version and configuration. Record the two commits, scan coverage, and any plugin failures. A plugin that fails to run has unknown findings.
+- For changes to `scripts/check_structure.py`, run `python3 scripts/check_structure.py` and `python3 -m unittest discover -s tests -p test_repository_structure.py`. Check that diagnostics and exit status agree with the base on both valid and invalid layouts.
+- Report macOS Rust checks, packaged browser smoke, and signed release packaging separately. If release CI stops before the native build, report the failing step and keep the signing preflight intact.
+
 ## Chromium process cleanup
 
 - Track the Thor Chromium browser process and its helpers when running tests, smoke checks, or diagnostics. On completion or failure, close the browser through its normal shutdown path and check for leftover processes, including reparented crashpad helpers.

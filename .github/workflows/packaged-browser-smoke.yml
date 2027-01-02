@@ -15,8 +15,11 @@ on:
       - '.github/workflows/packaged-browser-smoke.yml'
       - 'src/workbench/tools.html'
       - 'src/workbench/tools.js'
+      - 'src/workbench/utilities-core.js'
+      - 'src/workbench/utilities-text.js'
       - 'src/workbench/workspace.css'
       - 'tests/test_control_center_ui.py'
+      - 'tests/test_utility_workbench_ui.py'
 permissions:
   contents: read
 jobs:

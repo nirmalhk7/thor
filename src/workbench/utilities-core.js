@@ -1,3 +1,31 @@
+function countOccurrences(input, token) {
+  let count = 0;
+  for (let i = input.indexOf(token); i !== -1; i = input.indexOf(token, i + token.length)) count++;
+  return count;
+}
+
+function textStatistics(input, utf8) {
+  const pairs = countOccurrences(input, "\r\n");
+  const lines = input ? 1 + countOccurrences(input, "\r") + countOccurrences(input, "\n") - pairs : 0;
+
+  // CRLF is the only multi-code-point grapheme in ASCII.
+  let codePoints = input.length;
+  let graphemes = input.length - pairs;
+  let bytes = input.length;
+  if (/[^\x00-\x7f]/.test(input)) {
+    codePoints = 0;
+    graphemes = 0;
+    bytes = utf8.encode(input).length;
+    for (const _ of input) codePoints++;
+    for (const _ of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(input)) graphemes++;
+  }
+  let wordCount = 0;
+  for (const { isWordLike } of new Intl.Segmenter(undefined, { granularity: "word" }).segment(input)) {
+    if (isWordLike) wordCount++;
+  }
+  return `Unicode code points: ${codePoints}\nGraphemes: ${graphemes}\nWords: ${wordCount}\nLines: ${lines}\nUTF-8 bytes: ${bytes}`;
+}
+
 (function foundation() {
   "use strict";
   const tools = new Map();
@@ -143,6 +171,6 @@
 
   globalThis.thorUtilityCore = {
     tools, run, add, field, area, choice, assert, integer, number, json, inputLimit, outputLimit, usesField,
-    validateTree, utf8, utf8Text, hex, base64, unbase64, randomInt,
+    validateTree, textStatistics, utf8, utf8Text, hex, base64, unbase64, randomInt,
   };
 })();
