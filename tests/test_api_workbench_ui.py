@@ -121,12 +121,23 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         self.page.wait_for_function("typeof window.finishImport === 'function'")
         self.page.locator("#project").select_option("p2")
         self.page.evaluate("window.finishImport()")
-        self.expect(self.page.locator("#message")).to_contain_text("Imported 2 requests")
+        self.expect(self.page.locator("#message")).to_have_text("Enter a URL and send a request.")
         self.assertEqual(self.page.evaluate("window.importProjects"), ["p1", "p1"])
         self.expect(self.page.locator("#project")).to_have_value("p2")
+        self.expect(self.page.locator("#project-notice")).to_be_hidden()
         self.assertEqual(self.page.evaluate("window.transfers"), [])
+        self.page.locator("#project").select_option("p1")
+        self.expect(self.page.locator("#project-notice")).to_contain_text("Imported 2 requests")
 
     def test_completed_import_reports_saves_when_refresh_fails(self):
+        self.page.get_by_label("Request URL").fill("http://localhost/draft")
+        self.page.get_by_label("Request name").fill("Current draft")
+        self.page.get_by_role("tab", name="Checks").click()
+        checks = self.page.get_by_label("Response checks (JSON)")
+        checks.fill("{")
+        self.page.get_by_role("button", name="Send").click()
+        active_message = self.page.locator("#message").inner_text()
+        self.assertIn("No request was sent.", active_message)
         self.page.evaluate("""() => {
             const original = window.cefQuery;
             window.cefQuery = options => {
@@ -139,10 +150,13 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         }""")
         self.import_collection("First")
         message = self.page.locator("#message")
-        self.expect(message).to_have_attribute("data-error", "true", timeout=1500)
+        self.expect(message).to_have_text(active_message)
+        notice = self.page.locator("#project-notice")
+        self.expect(notice).to_have_attribute("data-error", "true", timeout=1500)
         self.assertEqual(self.page.evaluate('JSON.parse(localStorage.getItem("fixture-request")).title'), "First")
-        self.expect(message).to_contain_text("Imported 1", timeout=1000)
-        self.expect(message).to_contain_text("could not be refreshed")
+        self.expect(notice).to_contain_text("Imported 1", timeout=1000)
+        self.expect(notice).to_contain_text("could not be refreshed")
+        self.expect(notice).to_contain_text("Fixture")
         self.expect(self.page.locator("#collection-file")).to_be_enabled()
         self.page.reload()
         self.expect(self.page.locator("#requests").get_by_role("button")).to_have_text("First")
@@ -162,10 +176,13 @@ class ApiWorkbenchUiTests(unittest.TestCase):
             };
         }""")
         saved.click()
-        self.expect(self.page.locator("#message")).to_have_text("List temporarily unavailable.")
+        self.expect(self.page.locator("#message")).to_have_text("Saved request opened.")
+        self.expect(self.page.locator("#project-notice")).to_contain_text("Opened “First” from project “Fixture”")
+        self.expect(self.page.locator("#project-notice")).to_contain_text("List temporarily unavailable.")
         self.expect(saved).to_have_attribute("aria-current", "true", timeout=1200)
         saved.click()
         self.expect(self.page.locator("#message")).to_have_text("Saved request opened.")
+        self.expect(self.page.locator("#project-notice")).to_be_hidden()
         self.expect(self.page.get_by_label("Request URL")).to_have_value("http://localhost/0")
 
     def test_late_save_refresh_failure_keeps_rows_and_reports_without_replacing_new_draft(self):
@@ -200,14 +217,123 @@ class ApiWorkbenchUiTests(unittest.TestCase):
         title = self.page.get_by_label("Request name")
         url.fill("http://localhost/newer-draft")
         title.fill("Newer draft")
+        self.page.get_by_role("tab", name="Checks").click()
+        checks = self.page.get_by_label("Response checks (JSON)")
+        checks.fill("{")
+        self.page.get_by_role("button", name="Send").click()
+        active_message = self.page.locator("#message").inner_text()
+        self.assertIn("No request was sent.", active_message)
         self.page.evaluate("window.finishLateSave()")
-        message = self.page.locator("#message")
-        self.expect(message).to_have_attribute("data-error", "true", timeout=1500)
-        self.expect(message).to_contain_text("List temporarily unavailable.")
+        self.expect(self.page.locator("#message")).to_have_text(active_message)
+        notice = self.page.locator("#project-notice")
+        self.expect(notice).to_have_attribute("data-error", "true", timeout=1500)
+        self.expect(notice).to_contain_text("Late save")
+        self.expect(notice).to_contain_text("Fixture")
+        self.expect(notice).to_contain_text("List temporarily unavailable.")
         self.expect(existing).to_be_visible()
         self.expect(url).to_have_value("http://localhost/newer-draft")
         self.expect(title).to_have_value("Newer draft")
         self.expect(self.page.locator("#dirty")).to_have_text("Unsaved changes")
+
+    def test_late_save_failure_reports_origin_without_replacing_newer_feedback(self):
+        self.delay_saves()
+        self.page.get_by_label("Request URL").fill("http://localhost/late-write")
+        self.page.get_by_label("Request name").fill("Late write")
+        self.page.get_by_role("button", name="Save request").click()
+        self.page.wait_for_function("window.saves?.length === 1")
+        self.page.get_by_role("button", name="New request").click()
+        self.page.get_by_label("Request URL").fill("http://localhost/newer-draft")
+        self.page.get_by_label("Request name").fill("Newer draft")
+        self.page.get_by_role("tab", name="Checks").click()
+        self.page.get_by_label("Response checks (JSON)").fill("{")
+        self.page.get_by_role("button", name="Send").click()
+        active_message = self.page.locator("#message").inner_text()
+        self.assertIn("No request was sent.", active_message)
+        self.page.evaluate("window.saves[0].fail()")
+        self.expect(self.page.locator("#message")).to_have_text(active_message)
+        notice = self.page.locator("#project-notice")
+        self.expect(notice).to_have_attribute("data-error", "true", timeout=1500)
+        self.expect(notice).to_contain_text("Late write")
+        self.expect(notice).to_contain_text("Fixture")
+        self.expect(notice).to_contain_text("Fixture write failed.")
+        self.expect(self.page.get_by_label("Request URL")).to_have_value("http://localhost/newer-draft")
+        self.expect(self.page.get_by_label("Request name")).to_have_value("Newer draft")
+
+    def test_late_save_failure_does_not_replace_cancelled_feedback(self):
+        self.delay_saves()
+        self.page.get_by_label("Request URL").fill("http://localhost/late-write")
+        self.page.get_by_label("Request name").fill("Late write")
+        self.page.get_by_role("button", name="Save request").click()
+        self.page.wait_for_function("window.saves?.length === 1")
+        self.page.get_by_role("button", name="New request").click()
+        self.page.get_by_label("Request URL").fill("http://localhost/cancelled")
+        self.page.get_by_role("button", name="Send").click()
+        self.page.get_by_role("button", name="Cancel").click()
+        self.expect(self.page.locator("#message")).to_have_text("Request cancelled.")
+        self.page.evaluate("window.saves[0].fail()")
+        self.expect(self.page.locator("#message")).to_have_text("Request cancelled.")
+        self.expect(self.page.locator("#project-notice")).to_contain_text("Late write")
+        self.expect(self.page.locator("#project-notice")).to_contain_text("Fixture write failed.")
+
+    def test_obsolete_refresh_failure_does_not_surface_after_newer_import_refresh(self):
+        self.page.get_by_label("Request URL").fill("http://localhost/late-save")
+        self.page.get_by_label("Request name").fill("Late save")
+        self.page.evaluate("""() => {
+            const original = window.cefQuery;
+            window.cefQuery = options => {
+                const command = JSON.parse(options.request);
+                if (command.command === "request_save" && command.title === "Late save") {
+                    window.finishLateSave = () => options.onSuccess(JSON.stringify({...command, id:"r2", revision:1}));
+                    return;
+                }
+                if (command.command === "request_list" && !window.delayOldList) {
+                    window.delayOldList = true;
+                    window.rejectOldList = () => options.onFailure(500, "Obsolete refresh failed.");
+                    return;
+                }
+                return original(options);
+            };
+        }""")
+        self.page.get_by_role("button", name="Save request").click()
+        self.page.wait_for_function("typeof window.finishLateSave === 'function'")
+        self.page.evaluate("window.finishLateSave()")
+        self.page.wait_for_function("typeof window.rejectOldList === 'function'")
+        self.import_collection("Imported while refreshing")
+        notice = self.page.locator("#project-notice")
+        self.expect(notice).to_contain_text("Imported 1 request")
+        self.page.evaluate("window.rejectOldList()")
+        self.expect(notice).to_contain_text("Imported 1 request")
+        self.expect(notice).not_to_contain_text("Obsolete refresh failed.")
+
+    def test_open_refresh_failure_does_not_replace_newer_feedback(self):
+        self.import_collection("Opened request")
+        self.page.evaluate("""() => {
+            const original = window.cefQuery;
+            window.cefQuery = options => {
+                if (JSON.parse(options.request).command === "request_list") {
+                    window.rejectOpenRefresh = () => options.onFailure(500, "Open list unavailable.");
+                    window.cefQuery = original;
+                    return;
+                }
+                return original(options);
+            };
+        }""")
+        self.page.locator("#requests").get_by_role("button", name="Opened request").click()
+        self.page.wait_for_function("typeof window.rejectOpenRefresh === 'function'")
+        self.page.get_by_label("Request URL").fill("http://localhost/newer-open-draft")
+        self.page.get_by_label("Request name").fill("Newer open draft")
+        self.page.get_by_role("tab", name="Checks").click()
+        self.page.get_by_label("Response checks (JSON)").fill("{")
+        self.page.get_by_role("button", name="Send").click()
+        active_message = self.page.locator("#message").inner_text()
+        self.assertIn("No request was sent.", active_message)
+        self.page.evaluate("window.rejectOpenRefresh()")
+        self.expect(self.page.locator("#message")).to_have_text(active_message)
+        notice = self.page.locator("#project-notice")
+        self.expect(notice).to_have_attribute("data-error", "true", timeout=1500)
+        self.expect(notice).to_contain_text("Opened request")
+        self.expect(notice).to_contain_text("Fixture")
+        self.expect(notice).to_contain_text("Open list unavailable.")
 
     def test_old_list_failure_does_not_overwrite_the_current_project(self):
         self.import_collection("First")
@@ -319,7 +445,7 @@ class ApiWorkbenchUiTests(unittest.TestCase):
 
     def test_collection_import_rejects_whitespace_title_before_writing(self):
         self.import_collection("First", "   ")
-        self.expect(self.page.locator("#message")).to_contain_text("Request 2 needs a non-empty name.", timeout=1000)
+        self.expect(self.page.locator("#project-notice")).to_contain_text("Request 2 needs a non-empty name.", timeout=1000)
         self.assertIsNone(self.page.evaluate('localStorage.getItem("fixture-request")'))
         self.expect(self.page.locator("#requests")).to_have_text("Save your first request here.")
 
@@ -335,8 +461,8 @@ class ApiWorkbenchUiTests(unittest.TestCase):
             };
         }""")
         self.import_collection("First", "Second", "Third")
-        self.expect(self.page.locator("#message")).to_contain_text("Saved the first 1 of 3 requests", timeout=1000)
-        self.expect(self.page.locator("#message")).to_contain_text("Fixture write failed.")
+        self.expect(self.page.locator("#project-notice")).to_contain_text("Saved the first 1 of 3 requests", timeout=1000)
+        self.expect(self.page.locator("#project-notice")).to_contain_text("Fixture write failed.")
         self.expect(self.page.locator("#requests").get_by_role("button")).to_have_text("First")
         self.assertEqual(self.page.evaluate("window.transfers"), [])
 

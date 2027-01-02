@@ -16,6 +16,7 @@
       <label for="project">Project</label><select id="project"><option value="">Select a project</option></select>
       <form id="project-form"><label class="sr-only" for="project-name">New project name</label><input id="project-name" placeholder="New project name" required maxlength="120"><button type="submit">Create</button></form>
       <div class="section-label">Saved requests</div><nav id="requests" aria-label="Requests"><p class="muted">Create a project to keep requests.</p></nav>
+      <p id="project-notice" class="muted" role="status" aria-live="polite" hidden></p>
       <button id="new-request" class="quiet">New request</button>
       <div class="collection-actions"><label class="quiet import-collection">Import environment<input id="environment-file" type="file" accept="application/json,.json"></label><button id="export-environment" class="quiet" type="button">Export variables (redacted)</button><label class="quiet import-collection">Import collection<input id="collection-file" type="file" accept="application/json,.json"></label><button id="export-collection" class="quiet" type="button">Export saved requests</button></div>
       <p class="aside-note">Requests persist. Browsing history stays separate.</p>
